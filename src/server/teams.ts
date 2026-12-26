@@ -3,14 +3,14 @@ import express, { Router } from 'express';
 import type { Request } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
 import { MAX_LOGO_BYTES, MAX_PLAYERS, MAX_SUBSTITUTES } from '../shared/api.ts';
-import type { Invite, MemberRole, Team, TeamMember, TeamSummary } from '../shared/api.ts';
+import type { Invite, MemberRole, MyTeam, Team, TeamMember, TeamSummary } from '../shared/api.ts';
 import { currentUser, requireUser } from './auth.ts';
 import type { User } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
 import type { Db, Queryable } from './db.ts';
-import { HttpError, idParam, textField } from './http.ts';
+import { HttpError, idParam, textField, titleField } from './http.ts';
 
-interface TeamRow {
+export interface TeamRow {
   id: number;
   name: string;
   tag: string;
@@ -19,7 +19,7 @@ interface TeamRow {
   logoVersion: string | null;
 }
 
-const SELECT_TEAM = `
+export const SELECT_TEAM = `
   SELECT t.id, t.name, t.tag, t.captain_id AS captainId, t.invite_token AS inviteToken,
          l.version AS logoVersion
   FROM teams t LEFT JOIN team_logos l ON l.team_id = t.id`;
@@ -35,17 +35,17 @@ function inviteParam(req: Request): string {
   return token;
 }
 
-const summary = (team: TeamRow): TeamSummary => ({
+export const summary = (team: TeamRow): TeamSummary => ({
   id: team.id,
   name: team.name,
   tag: team.tag,
   logoUrl: team.logoVersion ? `/api/teams/${team.id}/logo?v=${team.logoVersion}` : null,
 });
 
-export async function teamsOf(db: Db, userId: number): Promise<TeamSummary[]> {
+export async function teamsOf(db: Db, userId: number): Promise<MyTeam[]> {
   const found = await rows<TeamRow>(db, `${SELECT_TEAM}
     JOIN team_members m ON m.team_id = t.id WHERE m.user_id = ? ORDER BY t.name`, [userId]);
-  return found.map(summary);
+  return found.map((team) => ({ ...summary(team), isCaptain: team.captainId === userId }));
 }
 
 function membersOf(db: Queryable, teamId: number): Promise<TeamMember[]> {
@@ -56,11 +56,8 @@ function membersOf(db: Queryable, teamId: number): Promise<TeamMember[]> {
 }
 
 function nameAndTag(req: Request): { name: string; tag: string } {
-  const name = textField(req, 'name').replace(/\s+/g, ' ');
+  const name = titleField(req, 'name', 32);
   const tag = textField(req, 'tag');
-  if (!/^[\p{L}\p{N}\p{P}\p{S} ]{2,32}$/u.test(name) || name.length > 32) {
-    throw new HttpError(400, 'INVALID_INPUT', 'Nazwa musi mieć od 2 do 32 znaków.');
-  }
   if (!/^[\p{L}\p{N}]{2,5}$/u.test(tag)) {
     throw new HttpError(400, 'INVALID_INPUT', 'Tag musi mieć od 2 do 5 liter lub cyfr.');
   }
@@ -159,7 +156,14 @@ export function teamsRouter(db: Db): Router {
 
   router.delete('/teams/:id', async (req, res) => {
     await editTeam(req, async (tx) => {
-      await run(tx, 'DELETE FROM teams WHERE id = ?', [idParam(req, 'id')]);
+      const teamId = idParam(req, 'id');
+      const active = await rows(tx,
+        "SELECT id FROM registrations WHERE team_id = ? AND status <> 'rejected' LIMIT 1", [teamId]);
+      if (active.length > 0) {
+        throw new HttpError(409, 'TEAM_IN_TOURNAMENT', 'Drużyna jest zgłoszona do turnieju. Najpierw ją wypisz. Po starcie turnieju nie da się jej usunąć.');
+      }
+      await run(tx, 'DELETE FROM registrations WHERE team_id = ?', [teamId]);
+      await run(tx, 'DELETE FROM teams WHERE id = ?', [teamId]);
     });
     res.status(204).end();
   });

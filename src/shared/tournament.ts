@@ -1,0 +1,60 @@
+import type { MemberRole, TeamSummary } from './api.ts';
+import type { BestOf } from '../engine/match.ts';
+
+export type StageConfig =
+  | { format: 'swiss'; bestOf: BestOf; decidingBestOf: BestOf }
+  | { format: 'single_elimination'; bestOf: BestOf; finalBestOf: BestOf; thirdPlace: boolean };
+
+export type TournamentStatus = 'draft' | 'published' | 'running' | 'finished';
+export type RegistrationStatus = 'pending' | 'accepted' | 'rejected';
+
+/** Pola, które ustawia organizator. Daty w ISO 8601. */
+export interface TournamentSettings {
+  name: string;
+  rules: string;
+  maxTeams: number;
+  registrationEndsAt: string;
+  startsAt: string;
+  stages: StageConfig[];
+}
+
+export interface TournamentSummary {
+  slug: string;
+  name: string;
+  status: TournamentStatus;
+  registrationOpen: boolean;
+  registrationEndsAt: string;
+  startsAt: string;
+  maxTeams: number;
+  acceptedTeams: number;
+}
+
+export interface Registration {
+  id: number;
+  team: TeamSummary;
+  status: RegistrationStatus;
+  players: { id: number; nick: string; role: MemberRole }[];
+  /** Czy oglądający jest kapitanem tej drużyny. */
+  mine: boolean;
+}
+
+export interface Tournament extends TournamentSummary {
+  rules: string;
+  stages: StageConfig[];
+  organizer: string;
+  canManage: boolean;
+  /**
+   * Przyjęte drużyny w kolejności rozstawienia, potem reszta. Oczekujące
+   * i odrzucone widzą tylko organizator i kapitan danej drużyny.
+   */
+  registrations: Registration[];
+}
+
+export const MIN_TEAMS = 4;
+export const MAX_TEAMS = 16;
+
+/** Czy da się rozegrać turniej w tym formacie przy tylu drużynach. */
+export function allowsTeamCount(stages: readonly StageConfig[], count: number): boolean {
+  if (stages[0]?.format === 'swiss') return count === 8 || count === 16;
+  return Number.isInteger(count) && count >= MIN_TEAMS && count <= MAX_TEAMS;
+}
