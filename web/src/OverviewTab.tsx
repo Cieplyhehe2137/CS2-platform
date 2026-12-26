@@ -1,0 +1,112 @@
+import { Link } from 'react-router-dom';
+import type { RegistrationStatus, Tournament } from '../../src/shared/tournament.ts';
+import { describeStage, formatDate } from './format.ts';
+import { LoginBox } from './LoginBox.tsx';
+import { allMatches, bySchedule, isOpen, MatchGrid, teamNames, THIRD_PLACE } from './play-helpers.tsx';
+import type { PlayProps } from './play-helpers.tsx';
+import { useSession } from './session.tsx';
+
+const SHOWN = 3;
+const STATUS: Record<RegistrationStatus, string> = {
+  pending: 'Czeka na decyzję organizatora',
+  accepted: 'Przyjęta',
+  rejected: 'Odrzucona',
+};
+
+export function OverviewTab(props: PlayProps) {
+  const { tournament } = props;
+  const matches = allMatches(tournament);
+  const mine = tournament.canManage ? [] : matches.filter((entry) => entry.match.mySide && isOpen(entry));
+  const upcoming = matches.filter((entry) => isOpen(entry) && !mine.includes(entry)).sort(bySchedule).slice(0, SHOWN);
+  const results = matches.filter((entry) => entry.match.status === 'finished').toReversed().slice(0, SHOWN);
+  const all = <Link to={`/turnieje/${tournament.slug}/mecze`}>Wszystkie mecze</Link>;
+
+  return (
+    <>
+      {tournament.status === 'finished' && <Podium tournament={tournament} />}
+      <Signup {...props} />
+      {mine.length > 0 && <section><h2>Twoje mecze</h2><MatchGrid {...props} matches={mine} labels open /></section>}
+      {upcoming.length > 0 && <section><h2>Najbliższe mecze</h2><MatchGrid {...props} matches={upcoming} labels /></section>}
+      {results.length > 0 && <section><h2>Ostatnie wyniki</h2><MatchGrid {...props} matches={results} labels /></section>}
+      {matches.length > 0 && <p>{all}</p>}
+      {tournament.status === 'running' && matches.length === 0 && <p>Turniej wystartował. Organizator układa pierwszą rundę.</p>}
+      <section>
+        <h2>Informacje</h2>
+        <dl className="facts">
+          <dt>Start</dt><dd>{formatDate(tournament.startsAt)}</dd>
+          <dt>Koniec zapisów</dt><dd>{formatDate(tournament.registrationEndsAt)}</dd>
+          <dt>Format</dt><dd>{tournament.stages.map((stage) => <div key={stage.format}>{describeStage(stage)}</div>)}</dd>
+          <dt>Drużyny</dt><dd>{tournament.acceptedTeams} z {tournament.maxTeams}</dd>
+          <dt>Organizator</dt><dd>{tournament.organizer}</dd>
+        </dl>
+      </section>
+    </>
+  );
+}
+
+function Podium({ tournament }: { tournament: Tournament }) {
+  const nameOf = teamNames(tournament);
+  const last = tournament.play.at(-1);
+  if (!last) return null;
+  if (last.format === 'swiss') {
+    const advanced = last.standings.filter((row) => row.status === 'advanced');
+    return <section><h2>Awansowali</h2><ol>{advanced.map((row) => <li key={row.team}>{nameOf(row.team)}</li>)}</ol></section>;
+  }
+  const third = last.matches.find((match) => match.key === THIRD_PLACE);
+  const final = last.matches.filter((match) => match.key !== THIRD_PLACE).at(-1)!;
+  const second = final.winner === final.teamA ? final.teamB : final.teamA;
+  return (
+    <section className="podium">
+      <p className="muted">Zwycięzca turnieju</p>
+      <p className="champion">{nameOf(final.winner)}</p>
+      <p>2. miejsce: {nameOf(second)}{third && <><br />3. miejsce: {nameOf(third.winner)}</>}</p>
+    </section>
+  );
+}
+
+function Signup({ tournament, busy, change }: PlayProps) {
+  const { user } = useSession();
+  const mine = tournament.registrations.filter((entry) => entry.mine);
+  const free = user?.teams.filter((team) => team.isCaptain && !mine.some((entry) => entry.team.id === team.id)) ?? [];
+  if (tournament.status !== 'published' || (mine.length === 0 && !tournament.registrationOpen)) return null;
+
+  return (
+    <section>
+      <h2>{mine.length > 0 ? 'Twoje zgłoszenie' : 'Zapisy'}</h2>
+      {mine.length > 0 && (
+        <ul className="list">
+          {mine.map((entry) => (
+            <li key={entry.id} className="row">
+              <div className="nick grow">
+                <strong>{entry.team.name}</strong>
+                <div className="muted small">{STATUS[entry.status]}</div>
+              </div>
+              {entry.status !== 'rejected' && (
+                <span className="actions">
+                  <button className="quiet" disabled={busy} onClick={() => change('PUT', `/registrations/${entry.id}/roster`)}>Pobierz obecny skład</button>
+                  <button className="quiet danger" disabled={busy}
+                    onClick={() => window.confirm(`Wypisać drużynę ${entry.team.name} z turnieju?`) && change('DELETE', `/registrations/${entry.id}`)}>
+                    Wypisz
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {mine.some((entry) => entry.status !== 'rejected') && (
+        <p className="muted">Skład w turnieju nie zmienia się sam. Po zmianach w drużynie pobierz go ponownie, najpóźniej przed startem.</p>
+      )}
+      {tournament.registrationOpen && (
+        !user ? <><p>Zaloguj się, żeby zgłosić drużynę. Zapisy trwają do {formatDate(tournament.registrationEndsAt)}.</p><LoginBox /></>
+          : free.length > 0 ? (
+            <div className="row wrap">
+              {free.map((team) => (
+                <button key={team.id} disabled={busy} onClick={() => change('POST', '/registrations', { teamId: team.id })}>Zgłoś {team.name}</button>
+              ))}
+            </div>
+          ) : mine.length === 0 && <p className="muted">Drużynę zgłasza jej kapitan. <Link to="/">Załóż własną</Link> albo poproś swojego kapitana.</p>
+      )}
+    </section>
+  );
+}

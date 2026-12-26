@@ -14,9 +14,9 @@ export function TournamentList() {
   if (error) return <p className="error" role="alert">{error}</p>;
   if (!tournaments) return <p className="muted">Wczytuję…</p>;
   if (tournaments.length === 0) return <p className="muted">Nie ma jeszcze żadnego turnieju.</p>;
-  return (
+  const list = (entries: TournamentSummary[]) => (
     <ul className="list">
-      {tournaments.map((tournament) => (
+      {entries.map((tournament) => (
         <li key={tournament.slug}>
           <Link to={`/turnieje/${tournament.slug}`} className="row wrap">
             <strong className="nick">{tournament.name}</strong>
@@ -28,5 +28,13 @@ export function TournamentList() {
         </li>
       ))}
     </ul>
+  );
+  const finished = tournaments.filter((entry) => entry.status === 'finished');
+  const current = tournaments.filter((entry) => entry.status !== 'finished').toReversed();
+  return (
+    <>
+      {current.length > 0 && list(current)}
+      {finished.length > 0 && <><h3>Zakończone</h3>{list(finished)}</>}
+    </>
   );
 }

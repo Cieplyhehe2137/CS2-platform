@@ -11,6 +11,8 @@ export type Change = (method: string, suffix: string, body?: object) => Promise<
 export interface MatchCardProps {
   stage: number;
   match: MatchView;
+  /** Podpis nad drużynami, np. nazwa rundy. */
+  label?: string | undefined;
   nameOf: (team: number | null) => string;
   canManage: boolean;
   busy: boolean;
@@ -88,7 +90,33 @@ function ScheduleForm({ value, busy, onSave }: {
   );
 }
 
-export function MatchCard({ stage, match, nameOf, canManage, busy, change, open = false }: MatchCardProps) {
+/** Drużyny, wynik i stan meczu; bez szczegółów i przycisków. */
+export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match' | 'nameOf' | 'label'>) {
+  const { report } = match;
+  const status = match.status === 'bye' ? 'Wolny los'
+    : report?.disputed ? 'Spór'
+      : report ? 'Wynik czeka na potwierdzenie'
+        : match.status === 'finished' ? (match.automatic ? 'Walkower po wycofaniu' : 'Zakończony')
+          : match.scheduledAt ? '' : match.status === 'waiting' ? 'Czeka na drużyny' : 'Termin nieustalony';
+  const side = (key: Side, team: number | null) => (
+    <span className={`side ${match.winner === null ? '' : match.winner === team ? 'winner' : 'loser'}`}>
+      <span className="nick">{match.status === 'bye' && team === null ? '-' : nameOf(team)}</span>
+      <span>{score(match.result, key)}</span>
+    </span>
+  );
+  return (
+    <>
+      {label && <span className="muted small label">{label}</span>}
+      {side('A', match.teamA)}
+      {side('B', match.teamB)}
+      <span className="muted small label">
+        {[`BO${match.bestOf}`, match.scheduledAt && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}
+      </span>
+    </>
+  );
+}
+
+export function MatchCard({ stage, match, label, nameOf, canManage, busy, change, open = false }: MatchCardProps) {
   const [disputing, setDisputing] = useState(false);
   const [note, setNote] = useState('');
   const names: [string, string] = [nameOf(match.teamA), nameOf(match.teamB)];
@@ -97,26 +125,7 @@ export function MatchCard({ stage, match, nameOf, canManage, busy, change, open 
   const playable = match.status === 'ready' || match.status === 'live';
   const mine = report !== null && report.side === mySide;
 
-  const status = match.status === 'bye' ? 'Wolny los'
-    : report?.disputed ? 'Spór'
-      : report ? 'Wynik czeka na potwierdzenie'
-        : match.status === 'finished' ? (match.automatic ? 'Walkower po wycofaniu' : 'Zakończony')
-          : match.scheduledAt ? '' : match.status === 'waiting' ? 'Czeka na drużyny' : 'Termin nieustalony';
-  const side = (index: 0 | 1, team: number | null) => (
-    <div className={`side ${match.winner === null ? '' : match.winner === team ? 'winner' : 'loser'}`}>
-      <span className="nick">{match.status === 'bye' && team === null ? '-' : names[index]}</span>
-      <span>{score(result, index === 0 ? 'A' : 'B')}</span>
-    </div>
-  );
-  const head = (
-    <>
-      {side(0, match.teamA)}
-      {side(1, match.teamB)}
-      <div className="muted small">
-        {[`BO${match.bestOf}`, match.scheduledAt && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}
-      </div>
-    </>
-  );
+  const head = <MatchHead match={match} nameOf={nameOf} label={label} />;
   const className = report && (canManage ? report.disputed : !mine && !report.disputed) ? 'match attention' : 'match';
   const hasBody = result !== null || (playable && mySide) || (canManage && match.status !== 'bye');
   if (!hasBody) return <div className={className}>{head}</div>;

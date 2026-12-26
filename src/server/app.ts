@@ -7,6 +7,7 @@ import { authRouter, currentUser } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
+import { tournamentPage } from './page.ts';
 import { playRouter } from './play.ts';
 import { teamsOf, teamsRouter } from './teams.ts';
 import { tournamentsRouter } from './tournaments.ts';
@@ -54,6 +55,7 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
 
   if (existsSync(WEB)) {
     app.use(express.static(WEB));
+    app.get('/turnieje/:slug{/:tab}', tournamentPage(db, `${WEB}index.html`, config.origin));
     app.get('/{*path}', (_req, res) => res.sendFile('index.html', { root: WEB }));
   }
 
