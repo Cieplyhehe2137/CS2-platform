@@ -839,6 +839,92 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.equal((await call('', 'GET', path)).status, 200);
   });
 
+  const groupStage = (groups: number, advance: number, playoffs = true, maxTeams = 8) => settings({
+    maxTeams,
+    stages: [{ format: 'groups', bestOf: 1, groups, advance }, ...(playoffs ? bracket(maxTeams).stages : [])],
+  });
+
+  test('grupy: odrzuca układy, których nie da się rozegrać', async () => {
+    const owner = await organizer();
+    const create = (body: object) => call<Tournament & { error: { code: string } }>(owner.cookie, 'POST', '/tournaments', body);
+    for (const [name, body] of [
+      ['za małe grupy', groupStage(3, 2)],
+      ['awansują wszyscy', groupStage(2, 4)],
+      ['za mało do playoffów', groupStage(2, 1)],
+      ['zero grup', groupStage(0, 1)],
+      ['ułamek', groupStage(1.5, 2)],
+      ['dwóch zwycięzców bez playoffów', groupStage(2, 2, false)],
+      ['tekst', groupStage('2' as unknown as number, 2)],
+    ] as const) {
+      assert.equal(await code(create(body)), '400 INVALID_INPUT', name);
+    }
+    const { body } = await create(groupStage(2, 2));
+    assert.deepEqual(body.stages, groupStage(2, 2).stages);
+  });
+
+  test('cały turniej: grupy, korekty, playoffy i podium', async () => {
+    const { act, own, state, match, captains } = await running(8, groupStage(2, 2));
+    const stage = (await state()).play[0]!;
+    assert.deepEqual([stage.format, stage.matches.length, stage.standings.length], ['groups', 12, 8]);
+    assert.deepEqual([stage.matches[0]!.group, stage.standings[7]!.group], [1, 2]);
+    assert.equal(await code(own('POST', '/rounds', { pairs: [] })), '409 NOT_SWISS');
+    assert.equal(await code(own('POST', '/playoffs', { registrationIds: [] })), '409 INVALID_STATE');
+
+    // Wynik zgłasza i potwierdza kapitan, resztę wpisuje organizator: wygrywa wyżej rozstawiony.
+    const { a, b } = await captains('g1r1m1');
+    await act(a, 'POST', '/stages/1/matches/g1r1m1/reports', maps('A'));
+    assert.equal((await act(b, 'POST', '/stages/1/matches/g1r1m1/confirm', { reportId: (await match('g1r1m1')).report!.id })).status, 200);
+    const better = (entry: { teamA: number | null; teamB: number | null }) => (entry.teamA! < entry.teamB! ? 'A' : 'B') as 'A' | 'B';
+    for (const entry of stage.matches.slice(1)) {
+      assert.equal((await own('PUT', `/stages/1/matches/${entry.key}/result`, maps(better(entry)))).status, 200);
+    }
+    const ready = await state();
+    const seeds = ready.play[0]!.standings.map((row) => row.team);
+    assert.deepEqual([ready.status, ready.proposal], ['running', null]);
+    assert.deepEqual(ready.playoffSeeds, [seeds[0], seeds[4], seeds[1], seeds[5]]);
+    assert.equal((await act('', 'GET', '')).body.playoffSeeds, null);
+    const start = async () => own('POST', '/playoffs', { registrationIds: (await state()).playoffSeeds });
+    assert.equal((await start()).status, 200);
+    assert.deepEqual([(await match('r1m1', 2)).teamA, (await match('r1m1', 2)).teamB], [seeds[0], seeds[5]]);
+
+    // Mecz pierwszej drużyny grupy A z drugą: zmiana kolejności kasuje nietknięte playoffy.
+    const decider = stage.matches.find((entry) => entry.group === 1 && [entry.teamA, entry.teamB].every((team) => seeds.slice(0, 2).includes(team!)))!;
+    const set = (side: 'A' | 'B') => own('PUT', `/stages/1/matches/${decider.key}/result`, maps(side));
+    const other = better(decider) === 'A' ? 'B' : 'A';
+    // Ta sama kolejność niczego nie rusza.
+    assert.equal((await set(better(decider))).body.play.length, 2);
+    const swapped = await set(other);
+    assert.deepEqual([swapped.status, swapped.body.play.length, swapped.body.playoffSeeds![0]], [200, 1, seeds[1]]);
+
+    // Gdy playoffy ruszyły, sama kolejność ich nie rusza, ale zmiana awansujących jest odrzucana.
+    await start();
+    await own('PUT', '/stages/2/matches/r1m1/result', maps('A'));
+    assert.equal((await set(better(decider))).body.play.length, 2);
+    const third = stage.matches.find((entry) => entry.group === 1 && [entry.teamA, entry.teamB].every((team) => seeds.slice(1, 3).includes(team!)))!;
+    const upset = maps(better(third) === 'A' ? 'B' : 'A');
+    assert.equal(await code(own('PUT', `/stages/1/matches/${third.key}/result`, upset)), '409 PLAYOFFS_STARTED');
+    assert.equal(await code(own('POST', `/stages/1/matches/${third.key}/reset`)), '409 PLAYOFFS_STARTED');
+
+    await own('PUT', '/stages/2/matches/r1m2/result', maps('A'));
+    assert.equal((await own('PUT', '/stages/2/matches/r2m1/result', maps('A'))).body.status, 'finished');
+  });
+
+  test('jedna grupa bez playoffów: kończy się tabelą, a wycofanie daje walkowery', async () => {
+    const { own, state } = await running(5, groupStage(1, 1, false));
+    const { matches, standings } = (await state()).play[0]!;
+    assert.equal(matches.length, 10);
+    const out = standings[4]!.team;
+    await own('PUT', `/registrations/${out}/withdrawal`, { withdrawn: true });
+    for (const { key, teamA, teamB } of matches) {
+      if (teamA !== out && teamB !== out) await own('PUT', `/stages/1/matches/${key}/result`, maps('A'));
+    }
+    const end = await state();
+    assert.deepEqual([end.status, end.playoffSeeds], ['finished', null]);
+    const last = end.play[0]!.standings.at(-1)!;
+    assert.deepEqual([last.team, last.wins, last.losses, last.roundDiff], [out, 0, 4, 0]);
+    assert.deepEqual(end.play[0]!.standings.map((row) => row.status), ['advanced', 'eliminated', 'eliminated', 'eliminated', 'eliminated']);
+  });
+
   test('wycofanie: zamyka zgłoszony mecz i da się cofnąć', async () => {
     const { act, own, match, captains, state } = await running(4, bracket(4));
     const { a } = await captains('r1m1');

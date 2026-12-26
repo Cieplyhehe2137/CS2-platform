@@ -1,4 +1,6 @@
+import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
+import { groupName } from '../../src/shared/play.ts';
 import { CHECK_IN_MINUTES } from '../../src/shared/tournament.ts';
 import type { RegistrationStatus, Tournament } from '../../src/shared/tournament.ts';
 import { describeStage, formatDate } from './format.ts';
@@ -17,9 +19,10 @@ const STATUS: Record<RegistrationStatus, string> = {
 export function OverviewTab(props: PlayProps) {
   const { tournament } = props;
   const matches = allMatches(tournament);
-  const mine = tournament.canManage ? [] : matches.filter((entry) => entry.match.involved && isOpen(entry));
+  const mine = tournament.canManage ? [] : matches.filter((entry) => entry.match.involved && isOpen(entry)).sort(bySchedule).slice(0, SHOWN);
   const upcoming = matches.filter((entry) => isOpen(entry) && !mine.includes(entry)).sort((a, b) => Number(b.match.status === 'live') - Number(a.match.status === 'live') || bySchedule(a, b)).slice(0, SHOWN);
-  const results = matches.filter((entry) => entry.match.status === 'finished').toReversed().slice(0, SHOWN);
+  const results = matches.filter((entry) => entry.match.status === 'finished').toReversed()
+    .sort((a, b) => b.stage.position - a.stage.position || b.match.round - a.match.round).slice(0, SHOWN);
   const all = <Link to={`/turnieje/${tournament.slug}/mecze`}>Wszystkie mecze</Link>;
 
   return (
@@ -55,18 +58,34 @@ function Podium({ tournament }: { tournament: Tournament }) {
     const advanced = last.standings.filter((row) => row.status === 'advanced');
     return <section><h2>Awansowali</h2><ol>{advanced.map((row) => <li key={row.team}>{nameOf(row.team)}</li>)}</ol></section>;
   }
+  if (last.format === 'groups') {
+    const groups = [...Map.groupBy(last.standings, (row) => row.group!)];
+    const [single] = groups.length === 1 ? groups : [];
+    if (single) return <Winners tournament={tournament} places={single[1].map((row) => row.team)} />;
+    return (
+      <section>
+        <h2>Zwycięzcy grup</h2>
+        <dl className="facts">{groups.map(([group, rows]) => <Fragment key={group}><dt>{groupName(group)}</dt><dd>{nameOf(rows[0]!.team)}</dd></Fragment>)}</dl>
+      </section>
+    );
+  }
   const third = last.matches.find((match) => match.key === THIRD_PLACE);
   const final = last.matches.filter((match) => match.key !== THIRD_PLACE).at(-1)!;
   const second = final.winner === final.teamA ? final.teamB : final.teamA;
-  const champion = tournament.registrations.find((entry) => entry.id === final.winner)?.team;
+  return <Winners tournament={tournament} places={[final.winner, second, ...(third ? [third.winner] : [])]} />;
+}
+
+function Winners({ tournament, places: [first = null, second = null, third] }: { tournament: Tournament; places: (number | null)[] }) {
+  const nameOf = teamNames(tournament);
+  const champion = tournament.registrations.find((entry) => entry.id === first)?.team;
   return (
     <section className="podium">
       {champion && <Avatar src={champion.logoUrl} name={champion.tag} size="large" />}
       <div className="grow">
         <p>Zwycięzca turnieju</p>
-        <p className="champion">{nameOf(final.winner)}</p>
+        <p className="champion">{nameOf(first)}</p>
       </div>
-      <p>2. miejsce: {nameOf(second)}{third && <><br />3. miejsce: {nameOf(third.winner)}</>}</p>
+      <p>2. miejsce: {nameOf(second)}{third !== undefined && <><br />3. miejsce: {nameOf(third)}</>}</p>
     </section>
   );
 }

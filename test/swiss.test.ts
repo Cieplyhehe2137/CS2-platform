@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createPlayoffs, createSwiss, isSwissFinished, playoffsMatchSwiss, proposeSwissRound,
+  createPlayoffs, createSwiss, isSwissFinished, playoffsMatchQualifier, proposeSwissRound,
   publishSwissRound, qualifiedTeams, setSwissWithdrawal, singleEliminationMatches, swissMatches,
   swissStandings, updateSwiss,
 } from '../src/engine/index.ts';
@@ -99,7 +99,7 @@ test('playoffy biorą awansujących i przenoszą wycofania', () => {
   const qualified = qualifiedTeams(swiss);
   const playoffs = createPlayoffs(swiss, { finalBestOf: 3 });
   assert.deepEqual(playoffs.teams, qualified);
-  assert.equal(playoffsMatchSwiss(swiss, playoffs), true);
+  assert.equal(playoffsMatchQualifier(swiss, playoffs), true);
   assert.deepEqual(createPlayoffs(swiss, { teams: qualified.toReversed() }).teams,
     qualified.toReversed());
   throwsCode(() => createPlayoffs(swiss, { teams: teams(8).map((t) => `${t}x`) }), 'INVALID_CONFIG');
@@ -110,5 +110,5 @@ test('playoffy biorą awansujących i przenoszą wycofania', () => {
 
   const last = swissMatches(swiss).at(-1)!;
   const corrected = updateSwiss(swiss, last.id, { type: 'correct', result: win('B', last.bestOf) });
-  assert.equal(playoffsMatchSwiss(corrected, playoffs), false);
+  assert.equal(playoffsMatchQualifier(corrected, playoffs), false);
 });

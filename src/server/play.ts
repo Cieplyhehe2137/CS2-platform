@@ -1,9 +1,6 @@
 import { Router } from 'express';
 import type { Request } from 'express';
-import {
-  createPlayoffs, createSingleElimination, createSwiss, publishSwissRound,
-  setSingleEliminationWithdrawal, setSwissWithdrawal, winningSide,
-} from '../engine/index.ts';
+import { createPlayoffs, publishSwissRound, winningSide } from '../engine/index.ts';
 import type { MapScore, MatchResult, Pairing, Side } from '../engine/index.ts';
 import { isPossibleScore, MAPS } from '../shared/cs2.ts';
 import type { HistoryEntry } from '../shared/play.ts';
@@ -18,8 +15,8 @@ import type { Db } from './db.ts';
 import { dateValue, HttpError, streamField, textField } from './http.ts';
 import { clearReady, MATCH, matchAccess, saveRoom, teamNames } from './match-access.ts';
 import type { MatchContext } from './match-access.ts';
-import { loadStages, matchesOf, saveState, vetoOf } from './play-state.ts';
-import type { OpenReport, StageState } from './play-state.ts';
+import { createStage, loadStages, matchesOf, saveState, vetoOf, withdrawIn } from './play-state.ts';
+import type { OpenReport } from './play-state.ts';
 import { deleteStats } from './player-stats.ts';
 import { invalid, slugParam, tournamentAccess } from './tournament-access.ts';
 
@@ -47,8 +44,6 @@ function parseResult(body: unknown): MatchResult {
 }
 
 const otherSide = (side: Side): Side => (side === 'A' ? 'B' : 'A');
-const withdrawIn = (state: StageState, team: string, out: boolean): StageState =>
-  state.format === 'swiss' ? setSwissWithdrawal(state, team, out) : setSingleEliminationWithdrawal(state, team, out);
 
 export function playRouter(db: Db): Router {
   const router = Router();
@@ -71,9 +66,7 @@ export function playRouter(db: Db): Router {
         SELECT p.user_id AS userId FROM registration_players p JOIN registrations r ON r.id = p.registration_id
         WHERE r.tournament_id = ? AND r.status = 'accepted'`, [tournament.id]);
       await assertNotBanned(tx, players.map((player) => player.userId));
-      const teams = accepted.map(({ id }) => String(id));
-      const state = first.config.format === 'swiss'
-        ? createSwiss({ ...first.config, teams }) : createSingleElimination({ ...first.config, teams });
+      const state = createStage(first.config, accepted.map(({ id }) => String(id)));
       await run(tx, `DELETE p FROM registration_players p JOIN registrations r ON r.id = p.registration_id
         WHERE r.tournament_id = ? AND r.status = 'pending'`, [tournament.id]);
       await run(tx, "UPDATE registrations SET status = 'rejected' WHERE tournament_id = ? AND status = 'pending'", [tournament.id]);
@@ -110,11 +103,11 @@ export function playRouter(db: Db): Router {
     if (!Array.isArray(order) || !order.every(Number.isInteger)) throw invalid('Nieprawidłowa kolejność drużyn.');
     res.json(await play(req, 'owner', async (tx, tournament, user) => {
       const stages = await loadStages(tx, tournament.id);
-      const [swiss, playoffs] = stages;
-      if (swiss?.state?.format !== 'swiss' || playoffs?.config.format !== 'single_elimination' || playoffs.state) {
+      const [qualifier, playoffs] = stages;
+      if (!qualifier?.state || qualifier.state.format === 'single_elimination' || playoffs?.config.format !== 'single_elimination' || playoffs.state) {
         throw new HttpError(409, 'NO_PLAYOFFS', 'Nie ma teraz playoffów do rozpoczęcia.');
       }
-      const state = createPlayoffs(swiss.state, { ...playoffs.config, teams: order.map(String) });
+      const state = createPlayoffs(qualifier.state, { ...playoffs.config, teams: order.map(String) });
       await saveState(tx, tournament.id, stages, playoffs, state);
       await log(tx, tournament.id, user, 'start_playoffs', { stage: playoffs.position });
     }, 'play'));

@@ -374,6 +374,9 @@ th { color: var(--muted); font-weight: 600; font-size: .6875rem; letter-spacing:
 .stats th[aria-sort="ascending"] button::after { content: " ↑"; }
 .stats .nick { white-space: nowrap; }
 .podium + .table-wrap { margin-top: 20px; }
+.group-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 0 20px; }
+.group-tables th, .group-tables td { padding-inline: 10px; }
+@media (max-width: 480px) { .group-tables th, .group-tables td { padding-inline: 6px; } .group-tables th { letter-spacing: .02em; } }
 .match:has(.match-stats[open]) { grid-column: 1 / -1; }
 .match-stats { width: 100%; }
 .match-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 0 20px; }

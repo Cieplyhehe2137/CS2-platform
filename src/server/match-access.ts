@@ -2,6 +2,7 @@ import type { Request } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
 import { EngineError } from '../engine/index.ts';
 import type { EngineErrorCode, Match, MatchAction, Side } from '../engine/index.ts';
+import { groupName } from '../shared/play.ts';
 import type { Tournament } from '../shared/tournament.ts';
 import type { Veto, VetoMove } from '../shared/veto.ts';
 import { audit } from './audit.ts';
@@ -105,7 +106,8 @@ export function matchAccess(db: Db) {
     }
   }
   const matchLabel = (key: string) =>
-    key.replace(/^r(\d+)m(\d+)$/, 'runda $1, mecz $2').replace('third', 'mecz o 3. miejsce');
+    key.replace(/^g(\d+)/, (_, group) => `${groupName(Number(group))}, `)
+      .replace(/r(\d+)m(\d+)$/, 'runda $1, mecz $2').replace('third', 'mecz o 3. miejsce');
 
   const onMatch = (req: Request, access: 'judge' | 'anyone', work: (context: MatchContext) => Promise<void>) =>
     play(req, 'anyone', async (tx, tournament, user) => {

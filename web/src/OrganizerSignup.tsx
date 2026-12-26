@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { allowsTeamCount } from '../../src/shared/tournament.ts';
+import { splitIntoGroups } from '../../src/engine/groups.ts';
+import { groupName } from '../../src/shared/play.ts';
+import { allowedTeamCounts } from '../../src/shared/tournament.ts';
 import type { Registration, Tournament } from '../../src/shared/tournament.ts';
 import { api, messageOf } from './api.ts';
 import type { PlayProps } from './play-helpers.tsx';
@@ -21,7 +23,9 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
   const pending = withStatus('pending');
   const rejected = withStatus('rejected');
   const absent = accepted.filter((entry) => !entry.checkedIn);
-  const rightCount = allowsTeamCount(tournament.stages, accepted.length);
+  const counts = allowedTeamCounts(tournament.stages);
+  const rightCount = counts.includes(accepted.length);
+  const [first] = tournament.stages;
 
   const remove = async () => {
     if (!window.confirm(`Usunąć turniej ${tournament.name} razem ze zgłoszeniami? Tego nie da się cofnąć.`)) return;
@@ -62,7 +66,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
           ? <p>Zapisy są zamknięte, a liczba drużyn pasuje do formatu.</p>
           : <p className="error">
               Przy {accepted.length} przyjętych drużynach ten format nie ruszy.
-              {tournament.stages[0]?.format === 'swiss' ? ' Swiss wymaga dokładnie 8 lub 16.' : ' Potrzeba od 4 do 16.'}
+              {first?.format === 'swiss' ? ' Swiss wymaga dokładnie 8 lub 16.' : ` Potrzeba od ${counts[0]} do ${counts.at(-1)}.`}
               {' '}Zmień format albo otwórz zapisy, ustawiając późniejszy termin.
             </p>
       )}
@@ -114,6 +118,17 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
           )} />
         ))}
       </ol>
+      {first?.format === 'groups' && first.groups > 1 && rightCount && (
+        <>
+          <h3>Podział na grupy</h3>
+          <p className="muted">Wynika z rozstawienia. Zmieni się, gdy przesuniesz drużyny.</p>
+          <dl className="facts">
+            {splitIntoGroups(accepted, first.groups).map((entries, index) => (
+              <Fragment key={index}><dt>{groupName(index + 1)}</dt><dd>{entries.map((entry) => entry.team.name).join(', ')}</dd></Fragment>
+            ))}
+          </dl>
+        </>
+      )}
       {rejected.length > 0 && (
         <>
           <h3>Odrzucone <span className="muted">{rejected.length}</span></h3>

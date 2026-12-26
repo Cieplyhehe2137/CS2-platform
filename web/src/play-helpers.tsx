@@ -1,4 +1,4 @@
-import { roundName } from '../../src/shared/play.ts';
+import { groupName, roundName } from '../../src/shared/play.ts';
 import type { MatchView, StageView } from '../../src/shared/play.ts';
 import type { Tournament } from '../../src/shared/tournament.ts';
 import { MatchCard } from './MatchCard.tsx';
@@ -47,6 +47,10 @@ export function roundsOf(stage: StageView) {
 function labelOf({ stage, match }: StageMatch): string {
   if (match.key === THIRD_PLACE) return 'Mecz o 3. miejsce';
   if (stage.format === 'swiss') return `Swiss, runda ${match.round}`;
+  if (stage.format === 'groups') {
+    const isSingle = stage.matches.every((other) => other.group === match.group);
+    return `${isSingle ? '' : `${groupName(match.group!)}, `}kolejka ${match.round}`;
+  }
   const rounds = roundsOf(stage);
   return { Finał: 'Finał', Półfinały: 'Półfinał', Ćwierćfinały: 'Ćwierćfinał' }[rounds[match.round - 1]!.name]
     ?? rounds[match.round - 1]!.name;

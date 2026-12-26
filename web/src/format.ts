@@ -21,6 +21,10 @@ export function describeStage(stage: StageConfig): string {
   if (stage.format === 'swiss') {
     return `Swiss, mecze BO${stage.bestOf}, o awans i odpadnięcie BO${stage.decidingBestOf}`;
   }
+  if (stage.format === 'groups') {
+    const split = stage.groups === 1 ? 'Każdy z każdym' : `${stage.groups} ${stage.groups < 5 ? 'grupy' : 'grup'}, każdy z każdym`;
+    return `${split}, mecze BO${stage.bestOf}`;
+  }
   const third = stage.thirdPlace ? ', z meczem o 3. miejsce' : '';
   return `Single Elimination, mecze BO${stage.bestOf}, finał BO${stage.finalBestOf}${third}`;
 }

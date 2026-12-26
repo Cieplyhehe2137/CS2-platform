@@ -72,7 +72,8 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
 - Wynik zgłasza jeden kapitan, a drugi potwierdza albo zgłasza spór. Organizator może
   w każdej chwili wpisać wynik, walkower albo korektę.
 - Zgłoszenie wyniku oznacza, że mecz ruszył, więc blokuje korekty meczów, od których zależy.
-- Zmiana awansujących ze Swiss kasuje playoffy, w których nic jeszcze nie zagrano.
+- Zmiana awansujących albo ich kolejności kasuje playoffy, w których nic jeszcze nie zagrano.
+  Gdy playoffy już ruszyły, zmiana składu awansujących jest odrzucana, a sama kolejność niczego nie rusza.
 - Po starcie nie da się zmienić formatu ani drużyn. Skład może awaryjnie zmienić organizator.
 - Zasady CS2 (możliwe wyniki, lista map) są w `src/shared/cs2.ts`.
 - `audit_log` zapisuje start, rundy, wyniki, spory, resety, wycofania, sędziów i zmiany składu.
@@ -180,7 +181,11 @@ z nim rozjechać. Każda operacja zwraca nowy stan albo rzuca `EngineError` z ko
   opcjonalny mecz o trzecie miejsce.
 - **Swiss:** 16 drużyn (do 3 wygranych lub porażek) albo 8 (do 2).
   `proposeSwissRound` proponuje pary, `publishSwissRound` je zatwierdza.
-- **Playoffy:** `createPlayoffs` bierze awansujących ze Swiss.
+- **Grupy:** 1-5 grup po co najmniej 3 drużyny, każdy z każdym, podział wężykiem z rozstawienia.
+  Przy równej liczbie wygranych decydują kolejno: mecze między remisującymi, różnica map,
+  różnica rund i rozstawienie. Walkower to wygrana bez straty mapy i bez wpływu na rundy.
+- **Playoffy:** `createPlayoffs` bierze awansujących ze Swiss albo z grup. Drużyny z jednej grupy
+  trafiają na siebie jak najpóźniej (`groupQualifiers`).
 
 ## Zasady, o których trzeba pamiętać
 
@@ -189,6 +194,6 @@ z nim rozjechać. Każda operacja zwraca nowy stan albo rzuca `EngineError` z ko
 - W Swiss taka korekta **usuwa** późniejsze, nierozpoczęte rundy. Trzeba je
   ułożyć od nowa.
 - Gdy wycofały się obie drużyny, mecz przegrywa ta, która zrobiła to pierwsza.
-- Silnik nie blokuje korekty w Swiss po utworzeniu playoffów. Przed zapisem
-  warstwa wyżej musi sprawdzić `playoffsMatchSwiss` (robi to `saveState`).
+- Silnik nie blokuje korekty w pierwszej fazie po utworzeniu playoffów. Przed zapisem
+  warstwa wyżej musi sprawdzić `playoffsMatchQualifier` (robi to `saveState`).
 - Wynik mapy musi być rozstrzygnięty. Zasady CS2 sprawdza API, nie silnik.

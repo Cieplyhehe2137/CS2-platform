@@ -38,6 +38,13 @@ function stagesField(value: unknown): StageConfig[] {
     if (stage?.format === 'swiss') {
       return { format: 'swiss', bestOf: bestOf(stage.bestOf), decidingBestOf: bestOf(stage.decidingBestOf) };
     }
+    if (stage?.format === 'groups') {
+      const { groups, advance } = stage;
+      if (![groups, advance].every((value) => Number.isInteger(value) && value >= 1)) {
+        throw invalid('Podaj liczbę grup i liczbę awansujących.');
+      }
+      return { format: 'groups', bestOf: bestOf(stage.bestOf), groups, advance };
+    }
     if (stage?.format === 'single_elimination') {
       return {
         format: 'single_elimination',
@@ -49,8 +56,11 @@ function stagesField(value: unknown): StageConfig[] {
     throw invalid('Nieznany format.');
   });
   const formats = stages.map((stage) => stage.format).join('+');
-  if (!['single_elimination', 'swiss', 'swiss+single_elimination'].includes(formats)) {
+  if (!['single_elimination', 'swiss', 'swiss+single_elimination', 'groups', 'groups+single_elimination'].includes(formats)) {
     throw invalid('Nieobsługiwany układ faz.');
+  }
+  if (stages.length === 1 && stages[0]!.format === 'groups' && stages[0]!.advance !== 1) {
+    throw invalid('Bez playoffów każda grupa ma jednego zwycięzcę.');
   }
   return stages;
 }
