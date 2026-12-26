@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, Route, Routes } from 'react-router-dom';
+import { Link, NavLink, Route, Routes } from 'react-router-dom';
 import type { Session } from '../../src/shared/api.ts';
 import { AccountPage } from './AccountPage.tsx';
 import { AdminPage } from './AdminPage.tsx';
@@ -9,6 +9,7 @@ import { Home } from './Home.tsx';
 import { InvitePage } from './InvitePage.tsx';
 import { PrivacyPage } from './PrivacyPage.tsx';
 import { Avatar, SessionContext } from './session.tsx';
+import { ThemeToggle } from './ThemeToggle.tsx';
 import { TeamPage } from './TeamPage.tsx';
 import { NewTournamentPage, TournamentPage } from './TournamentPage.tsx';
 
@@ -41,11 +42,16 @@ export function App() {
   return (
     <SessionContext value={{ ...session, refresh }}>
       <div className="page">
-      <header>
-        <Link to="/" className="brand"><img src="/icon.svg" alt="" width="34" height="34" />Do Trzynastu</Link>
+      <header><div className="bar">
+        <Link to="/" className="brand"><img src="/icon.svg" alt="" width="32" height="32" />Do Trzynastu</Link>
+        <nav aria-label="Strona">
+          <NavLink to="/" end>Turnieje</NavLink>
+          {session.user?.isOrganizer && <NavLink to="/nowy-turniej">Nowy turniej</NavLink>}
+          {session.user?.isAdmin && <NavLink to="/administracja">Administracja</NavLink>}
+        </nav>
+        <ThemeToggle />
         {session.user && (
           <div className="row">
-            {session.user.isAdmin && <Link to="/administracja">Administracja</Link>}
             <Link to="/konto" className="row account" title="Twoje konto">
               <Avatar src={session.user.avatar} name={session.user.nick} />
               <span className="nick">{session.user.nick}</span>
@@ -53,7 +59,7 @@ export function App() {
             <button className="quiet" onClick={logOut}>Wyloguj</button>
           </div>
         )}
-      </header>
+      </div></header>
       <main>
         {session.user?.ban && (
           <p className="notice" role="status">

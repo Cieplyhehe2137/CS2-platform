@@ -37,7 +37,7 @@ export function InvitePage() {
   return (
     <>
       <div className="hero">
-      <p className="muted">Zaproszenie do drużyny</p>
+      <p className="kicker">Zaproszenie do drużyny</p>
       <div className="row">
         <Avatar src={team.logoUrl} name={team.tag} size="large" />
         <h1>{team.name}</h1>

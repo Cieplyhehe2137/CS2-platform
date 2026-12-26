@@ -102,6 +102,12 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
   a w `audit_log` zostaje tylko sam fakt.
 - Link do transmisji musi być z `https://`; ma go cały turniej i każdy mecz osobno.
 
+## Wygląd
+
+- Kolory, promienie i czcionka (Inter) są przepisane z pickembot.pl na początek
+  `web/src/styles.css`. Zmiana palety tam wymaga ręcznej zmiany tutaj.
+- Ciemny motyw jest domyślny, jasny włącza przełącznik w nagłówku (`data-theme` na `<html>`).
+
 ## Strona turnieju
 
 - Zakładki mają własne adresy, np. `/turnieje/<slug>/drabinka`. `/mecze?druzyna=<id>` pokazuje

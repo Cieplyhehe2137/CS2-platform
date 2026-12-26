@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { TournamentSummary } from '../../src/shared/tournament.ts';
 import { api, messageOf } from './api.ts';
-import { dateParts, statusLabel } from './format.ts';
+import { formatDate, statusLabel } from './format.ts';
 import { Pips } from './Pips.tsx';
 
 export function TournamentList() {
@@ -17,22 +17,16 @@ export function TournamentList() {
   if (tournaments.length === 0) return <p className="muted">Nie ma jeszcze żadnego turnieju.</p>;
   const list = (entries: TournamentSummary[]) => (
     <div className="events">
-      {entries.map((tournament) => {
-        const { day, month, time } = dateParts(tournament.startsAt);
-        return (
+      {entries.map((tournament) => (
           <Link key={tournament.slug} to={`/turnieje/${tournament.slug}`} className={`event ${tournament.status}`}>
-            <span className="date"><b>{day}</b>{month}</span>
-            <span>
-              <strong>{tournament.name}</strong>
-              <span className="muted small">{time} ·</span>{' '}<span className={`badge ${tournament.status}`}>{statusLabel(tournament)}</span>
-            </span>
+            <span className="top"><span className={`badge ${tournament.status}`}>{statusLabel(tournament)}</span>{formatDate(tournament.startsAt)}</span>
+            <strong>{tournament.name}</strong>
             <span className="fill">
-              {tournament.acceptedTeams} z {tournament.maxTeams} drużyn
+              <span className="chip">{tournament.acceptedTeams} z {tournament.maxTeams} drużyn</span>
               <Pips value={tournament.acceptedTeams} max={tournament.maxTeams} />
             </span>
           </Link>
-        );
-      })}
+      ))}
     </div>
   );
   const finished = tournaments.filter((entry) => entry.status === 'finished');
