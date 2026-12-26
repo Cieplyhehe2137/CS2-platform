@@ -106,6 +106,14 @@ p.notice { display: block; margin-bottom: 24px; }
 .search label input { margin: 0; flex: 1; min-width: 0; }
 .search .list .row { max-width: none; margin: 0; }
 
+/* Dzień meczowy */
+.match .meta .live { color: var(--accent); font-weight: 600; }
+.command { background: var(--bg, #0f1216); padding: 8px 12px; overflow-wrap: anywhere; user-select: all; }
+.actions label.check { display: flex; align-items: center; gap: 8px; }
+.actions label.check input { width: auto; margin: 0; }
+.match .body > details, .match .body > .notice { width: 100%; margin: 0; }
+.match .notice { background: none; padding: 0 0 0 12px; }
+
 /* Strona główna */
 .intro { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 32px 56px; align-items: center; padding: 40px 0 24px; }
 .intro h1 { font-size: clamp(3rem, 9vw, 5.5rem); line-height: .92; }

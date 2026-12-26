@@ -68,6 +68,25 @@ export async function loadVetoes(db: Queryable, stageId: number): Promise<SavedV
   return found.map((veto) => ({ ...veto, moves: fromJson(veto.moves) }));
 }
 
+export interface Room {
+  matchKey: string;
+  teamA: number;
+  teamB: number;
+  readyA: number;
+  readyB: number;
+  address: string | null;
+  password: string | null;
+  streamUrl: string | null;
+  callSide: Side | null;
+  callNote: string | null;
+}
+
+export const loadRooms = (db: Queryable, stageId: number): Promise<Room[]> => rows<Room>(db, `
+  SELECT match_key AS matchKey, team_a AS teamA, team_b AS teamB, ready_a AS readyA, ready_b AS readyB,
+         server_address AS address, server_password AS password, stream_url AS streamUrl,
+         call_side AS callSide, call_note AS callNote
+  FROM match_rooms WHERE stage_id = ?`, [stageId]);
+
 /** Zaczyna drużyna wyżej rozstawiona. Mecz bez ruchów ma veto tylko, dopóki da się je rozegrać. */
 export function vetoOf(state: StageState, match: Match, pool: string[] | null, moves: VetoMove[] | undefined): Veto | null {
   const { teamA, teamB } = match;
@@ -78,7 +97,7 @@ export function vetoOf(state: StageState, match: Match, pool: string[] | null, m
 
 /**
  * Zapisuje nowy stan fazy i sprząta to, co przestało być aktualne: nietknięte playoffy
- * po zmianie awansujących, terminy usuniętych meczów, veta meczów z innymi drużynami i zgłoszenia rozstrzygniętych.
+ * po zmianie awansujących, terminy usuniętych meczów, veta i dane meczów z innymi drużynami, wezwania zakończonych i zgłoszenia rozstrzygniętych.
  */
 export async function saveState(
   tx: PoolConnection, tournamentId: number, stages: Stage[], changed: Stage, state: StageState,
@@ -104,10 +123,19 @@ export async function saveState(
         await run(tx, 'DELETE FROM match_schedule WHERE stage_id = ? AND match_key = ?', [stage.id, matchKey]);
       }
     }
-    for (const { matchKey, teamA, teamB } of await loadVetoes(tx, stage.id)) {
+    const changed = ({ matchKey, teamA, teamB }: { matchKey: string; teamA: number; teamB: number }) => {
       const match = matches.get(matchKey);
-      if (match?.teamA !== String(teamA) || match.teamB !== String(teamB)) {
-        await run(tx, 'DELETE FROM match_vetoes WHERE stage_id = ? AND match_key = ?', [stage.id, matchKey]);
+      return match?.teamA !== String(teamA) || match.teamB !== String(teamB);
+    };
+    for (const { matchKey } of (await loadVetoes(tx, stage.id)).filter(changed)) {
+      await run(tx, 'DELETE FROM match_vetoes WHERE stage_id = ? AND match_key = ?', [stage.id, matchKey]);
+    }
+    for (const room of await loadRooms(tx, stage.id)) {
+      if (changed(room)) {
+        await run(tx, 'DELETE FROM match_rooms WHERE stage_id = ? AND match_key = ?', [stage.id, room.matchKey]);
+      } else if (room.callSide && matches.get(room.matchKey)?.status === 'finished') {
+        await run(tx, `UPDATE match_rooms SET call_side = NULL, call_by = NULL, call_note = NULL
+          WHERE stage_id = ? AND match_key = ?`, [stage.id, room.matchKey]);
       }
     }
     for (const report of await openReports(tx, stage.id)) {
@@ -122,7 +150,9 @@ export async function saveState(
 
 export async function playView(db: Queryable, stages: Stage[], mapPool: string[] | null, viewer: {
   canManage: boolean;
-  canJudge: (match: Match) => boolean;
+  isJudge: boolean;
+  /** Zgłoszenia, w których oglądający gra albo jest kapitanem. */
+  own: ReadonlySet<string>;
   viewerId: number | null;
   /** Kapitan każdego zgłoszenia. */
   captains: Map<number, number | undefined>;
@@ -142,11 +172,12 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
       if (state.withdrawn.includes(team)) withdrawn.add(Number(team));
       else withdrawn.delete(Number(team));
     }
-    const [schedule, reports, vetoes] = await Promise.all([
+    const [schedule, reports, vetoes, rooms] = await Promise.all([
       rows<{ matchKey: string; scheduledAt: Date }>(db,
         'SELECT match_key AS matchKey, scheduled_at AS scheduledAt FROM match_schedule WHERE stage_id = ?', [stageId]),
       openReports(db, stageId),
       mapPool ? loadVetoes(db, stageId) : [],
+      loadRooms(db, stageId),
     ]);
     const matches = matchesOf(state);
     play.push({
@@ -157,7 +188,10 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
       ),
       matches: matches.map((match) => {
         const mySide = isMine(match.teamA) ? 'A' : isMine(match.teamB) ? 'B' : null;
-        const canJudge = viewer.canJudge(match);
+        const involved = [match.teamA, match.teamB].some((team) => team !== null && viewer.own.has(team));
+        const canJudge = viewer.canManage || (viewer.isJudge && !involved);
+        const room = rooms.find((candidate) => candidate.matchKey === match.id);
+        const over = match.status === 'finished';
         const report = canJudge || mySide
           ? reports.find((candidate) => candidate.matchKey === match.id) : undefined;
         const reportView: ReportView | null = report ? {
@@ -177,6 +211,16 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
           scheduledAt: schedule.find((entry) => entry.matchKey === match.id)?.scheduledAt.toISOString() ?? null,
           mySide,
           canJudge,
+          involved,
+          room: {
+            readyA: room?.readyA === 1,
+            readyB: room?.readyB === 1,
+            streamUrl: room?.streamUrl ?? null,
+            server: room?.address && !over && (canJudge || involved)
+              ? { address: room.address, password: room.password ?? '' } : null,
+            call: room?.callSide && !over && (canJudge || mySide)
+              ? { side: room.callSide, note: room.callNote ?? '' } : null,
+          },
           report: reportView,
           veto: vetoOf(state, match, mapPool, vetoes.find((entry) => entry.matchKey === match.id)?.moves),
         };

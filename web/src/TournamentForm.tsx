@@ -69,12 +69,13 @@ export function TournamentForm({ tournament, onSaved }: {
       setBusy(false);
     }
   };
-  const boSelect = (label: string, value: BestOf, onChange: (value: BestOf) => void) => (
+  const boSelect = (label: string, value: BestOf, onChange: (value: BestOf) => void, final = false) => (
     <label>
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value === '3' ? 3 : 1)}>
         <option value={1}>BO1</option>
         <option value={3}>BO3</option>
+        {final && <option value={5}>BO5</option>}
       </select>
     </label>
   );
@@ -103,7 +104,7 @@ export function TournamentForm({ tournament, onSaved }: {
         {hasSwiss && boSelect('Mecze Swiss', swissBo, setSwissBo)}
         {hasSwiss && boSelect('Swiss: o awans i odpadnięcie', decidingBo, setDecidingBo)}
         {hasBracket && boSelect(hasSwiss ? 'Mecze playoff' : 'Mecze', bracketBo, setBracketBo)}
-        {hasBracket && boSelect('Finał', finalBo, setFinalBo)}
+        {hasBracket && boSelect('Finał', finalBo, setFinalBo, true)}
         <label>
           Koniec zapisów
           <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} required />

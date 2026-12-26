@@ -14,7 +14,7 @@ import { currentUser, requireUser } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
 import type { Db } from './db.ts';
 import { dateValue, HttpError, textField, titleField } from './http.ts';
-import { invalid, SELECT_TOURNAMENT, slugParam, summary, tournamentAccess } from './tournament-access.ts';
+import { checkInOpen, invalid, SELECT_TOURNAMENT, slugParam, summary, tournamentAccess } from './tournament-access.ts';
 import type { TournamentRow } from './tournament-access.ts';
 
 const MAX_RULES = 10_000;
@@ -28,9 +28,9 @@ const slugify = (name: string) => name
   .slice(0, 50)
   .replace(/^-+|-+$/g, '') || 'turniej';
 
-function bestOf(value: unknown): BestOf {
-  if (value !== 1 && value !== 3) throw invalid('Mecz może być tylko BO1 albo BO3.');
-  return value;
+function bestOf(value: unknown, final = false): BestOf {
+  if (value === 1 || value === 3 || (final && value === 5)) return value;
+  throw invalid('Mecz może być tylko BO1 albo BO3, a finał też BO5.');
 }
 
 function stagesField(value: unknown): StageConfig[] {
@@ -42,7 +42,7 @@ function stagesField(value: unknown): StageConfig[] {
       return {
         format: 'single_elimination',
         bestOf: bestOf(stage.bestOf),
-        finalBestOf: bestOf(stage.finalBestOf),
+        finalBestOf: bestOf(stage.finalBestOf, true),
         thirdPlace: stage.thirdPlace === true,
       };
     }
@@ -151,7 +151,7 @@ export function tournamentsRouter(db: Db): Router {
   });
 
   router.put('/tournaments/:slug', async (req, res) => {
-    res.json(await edit(req, 'owner', async (tx, { id, acceptedTeams }) => {
+    res.json(await edit(req, 'owner', async (tx, { id, acceptedTeams, startsAt }) => {
       const values = settings(req);
       if (values.maxTeams < acceptedTeams) {
         throw new HttpError(409, 'TOO_MANY_ACCEPTED', `Przyjęto już ${acceptedTeams} drużyn, więc limit nie może być niższy.`);
@@ -159,6 +159,10 @@ export function tournamentsRouter(db: Db): Router {
       await run(tx, `UPDATE tournaments SET name = ?, rules = ?, max_teams = ?,
         registration_ends_at = ?, starts_at = ?, map_pool = ? WHERE id = ?`,
       [values.name, values.rules, values.maxTeams, values.registrationEndsAt, values.startsAt, values.mapPool, id]);
+      // Potwierdzenie dotyczyło starego terminu.
+      if (values.startsAt.getTime() !== startsAt.getTime()) {
+        await run(tx, 'UPDATE registrations SET checked_in_at = NULL WHERE tournament_id = ?', [id]);
+      }
       await saveStages(tx, id, values.stages);
     }));
   });
@@ -247,7 +251,7 @@ export function tournamentsRouter(db: Db): Router {
       if (status === 'rejected') {
         // Zwalnia graczy, żeby mogli wystąpić w innej drużynie.
         await run(tx, 'DELETE FROM registration_players WHERE registration_id = ?', [registration.id]);
-        await run(tx, "UPDATE registrations SET status = 'rejected', seed = NULL WHERE id = ?", [registration.id]);
+        await run(tx, "UPDATE registrations SET status = 'rejected', seed = NULL, checked_in_at = NULL WHERE id = ?", [registration.id]);
         return;
       }
       if (acceptedTeams >= maxTeams) {
@@ -262,6 +266,25 @@ export function tournamentsRouter(db: Db): Router {
         'SELECT MAX(seed) AS seed FROM registrations WHERE tournament_id = ?', [id]);
       await run(tx, "UPDATE registrations SET status = 'accepted', seed = ? WHERE id = ?",
         [(last!.seed ?? 0) + 1, registration.id]);
+    }));
+  });
+
+  // Kapitan potwierdza w swoim oknie, a organizator może to zrobić za niego w każdej chwili.
+  router.put('/tournaments/:slug/registrations/:registrationId/check-in', async (req, res) => {
+    const checkedIn: unknown = req.body?.checkedIn;
+    if (typeof checkedIn !== 'boolean') throw invalid('Nieznana decyzja.');
+    res.json(await edit(req, 'anyone', async (tx, tournament, user) => {
+      const registration = await findRegistration(tx, req, tournament.id);
+      if (tournament.ownerId !== user.id) {
+        requireCaptain(registration.captainId, user);
+        if (!checkInOpen(tournament)) {
+          throw new HttpError(409, 'CHECK_IN_CLOSED', 'Obecność można potwierdzić dopiero tuż przed startem.');
+        }
+      }
+      if (tournament.status !== 'published' || registration.status !== 'accepted') {
+        throw new HttpError(409, 'NOT_ACCEPTED', 'Obecność potwierdzają tylko drużyny przyjęte do turnieju.');
+      }
+      await run(tx, `UPDATE registrations SET checked_in_at = ${checkedIn ? 'UTC_TIMESTAMP()' : 'NULL'} WHERE id = ?`, [registration.id]);
     }));
   });
 

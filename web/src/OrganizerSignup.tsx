@@ -20,6 +20,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
   const accepted = withStatus('accepted');
   const pending = withStatus('pending');
   const rejected = withStatus('rejected');
+  const absent = accepted.filter((entry) => !entry.checkedIn);
   const rightCount = allowsTeamCount(tournament.stages, accepted.length);
 
   const remove = async () => {
@@ -32,10 +33,12 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
     }
   };
   const start = () => {
+    const missing = absent.length > 0 && tournament.checkInOpen
+      ? `Obecności nie potwierdzili: ${absent.map((entry) => entry.team.name).join(', ')}.\n\n` : '';
     const question = pending.length > 0
       ? `Wystartować turniej? Zapisy się zakończą, a oczekujące zgłoszenia (${pending.length}) zostaną odrzucone.`
       : 'Wystartować turniej? Potem nie zmienisz formatu ani drużyn, a skład tylko awaryjnie.';
-    if (window.confirm(question)) void change('POST', '/start');
+    if (window.confirm(missing + question)) void change('POST', '/start');
   };
   const move = (index: number, step: number) => {
     const order = accepted.map((entry) => entry.id);
@@ -87,10 +90,23 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
       <p className="muted">
         {accepted.length === 0 ? 'Żadna drużyna nie została jeszcze przyjęta.' : 'Kolejność to rozstawienie: 1 to teoretycznie najsilniejsza drużyna.'}
       </p>
+      {tournament.checkInOpen && accepted.length > 0 && (
+        <p>
+          Obecność potwierdziło {accepted.length - absent.length} z {accepted.length} drużyn.
+          {absent.length > 0 && ' Drużynę, która się nie zgłosi, możesz usunąć przed startem.'}
+        </p>
+      )}
       <ol className="list">
         {accepted.map((entry, index) => (
           <TeamRow key={entry.id} entry={entry} seed={index + 1} actions={(
             <>
+              {tournament.checkInOpen && (
+                <label className="check">
+                  <input type="checkbox" checked={entry.checkedIn} disabled={busy}
+                    onChange={() => change('PUT', `/registrations/${entry.id}/check-in`, { checkedIn: !entry.checkedIn })} />
+                  Obecni
+                </label>
+              )}
               <button className="quiet" aria-label={`${entry.team.name}: wyżej`} disabled={busy || index === 0} onClick={() => move(index, -1)}>↑</button>
               <button className="quiet" aria-label={`${entry.team.name}: niżej`} disabled={busy || index === accepted.length - 1} onClick={() => move(index, 1)}>↓</button>
               {decide(entry, 'rejected', 'Usuń')}

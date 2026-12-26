@@ -41,6 +41,8 @@ export interface Registration {
   mine: boolean;
   /** Wycofana w trakcie turnieju. */
   withdrawn: boolean;
+  /** Kapitan potwierdził, że drużyna będzie na starcie. */
+  checkedIn: boolean;
 }
 
 export interface Tournament extends TournamentSummary {
@@ -49,6 +51,9 @@ export interface Tournament extends TournamentSummary {
   mapPool: string[] | null;
   organizer: string;
   canManage: boolean;
+  /** Od godziny przed planowanym startem do faktycznego startu. */
+  checkInOpen: boolean;
+  streamUrl: string | null;
   /** Organizator albo sędzia. */
   canJudge: boolean;
   judges: Pick<Person, 'id' | 'nick' | 'avatar'>[];
@@ -67,6 +72,8 @@ export interface Tournament extends TournamentSummary {
   playoffSeeds: number[] | null;
 }
 
+/** Tyle przed startem kapitanowie mogą zacząć potwierdzać obecność. */
+export const CHECK_IN_MINUTES = 60;
 export const MAX_JUDGES = 10;
 export const MAX_ANNOUNCEMENTS = 20;
 export const MAX_ANNOUNCEMENT = 1000;

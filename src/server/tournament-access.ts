@@ -4,6 +4,7 @@ import type { MemberRole } from '../shared/api.ts';
 import type {
   Registration, RegistrationStatus, Tournament, TournamentStatus, TournamentSummary,
 } from '../shared/tournament.ts';
+import { CHECK_IN_MINUTES } from '../shared/tournament.ts';
 import { requireUser } from './auth.ts';
 import type { User } from './auth.ts';
 import { fromJson, rows, transaction } from './db.ts';
@@ -27,6 +28,7 @@ export interface TournamentRow {
   acceptedTeams: number;
   organizer: string;
   mapPool: string[] | null;
+  streamUrl: string | null;
 }
 
 export const SELECT_TOURNAMENT = `
@@ -35,8 +37,11 @@ export const SELECT_TOURNAMENT = `
          t.status = 'published' AND t.registration_ends_at > UTC_TIMESTAMP() AS registrationOpen,
          (SELECT COUNT(*) FROM registrations r
           WHERE r.tournament_id = t.id AND r.status = 'accepted') AS acceptedTeams,
-         t.map_pool AS mapPool, u.nick AS organizer
+         t.map_pool AS mapPool, t.stream_url AS streamUrl, u.nick AS organizer
   FROM tournaments t JOIN users u ON u.id = t.owner_id`;
+
+export const checkInOpen = ({ status, startsAt }: TournamentRow) =>
+  status === 'published' && Date.now() >= startsAt.getTime() - CHECK_IN_MINUTES * 60_000;
 
 export const invalid = (message: string) => new HttpError(400, 'INVALID_INPUT', message);
 const notFound = () => new HttpError(404, 'NOT_FOUND', 'Nie ma takiego turnieju.');
@@ -71,8 +76,8 @@ export function tournamentAccess(db: Db) {
     const canManage = row.ownerId === viewer?.id;
     const [stages, registrations, teams, players, judges, announcements] = await Promise.all([
       loadStages(db, row.id),
-      rows<{ id: number; teamId: number; status: RegistrationStatus }>(db, `
-        SELECT id, team_id AS teamId, status FROM registrations WHERE tournament_id = ?
+      rows<{ id: number; teamId: number; status: RegistrationStatus; checkedInAt: Date | null }>(db, `
+        SELECT id, team_id AS teamId, status, checked_in_at AS checkedInAt FROM registrations WHERE tournament_id = ?
         ORDER BY status = 'accepted' DESC, seed, id`, [row.id]),
       rows<TeamRow>(db, `${SELECT_TEAM} JOIN registrations r ON r.team_id = t.id WHERE r.tournament_id = ?`, [row.id]),
       rows<{ registrationId: number; id: number; nick: string; role: MemberRole }>(db, `
@@ -96,8 +101,8 @@ export function tournamentAccess(db: Db) {
       canManage,
       viewerId: viewer?.id ?? null,
       captains: new Map(registrations.map(({ id, teamId }) => [id, captainOf(teamId)])),
-      canJudge: ({ teamA, teamB }) => canManage
-        || (isJudge && [teamA, teamB].every((team) => team === null || !own.has(team))),
+      isJudge,
+      own,
     });
     const teamById = new Map(teams.map((team) => [team.id, team]));
     return {
@@ -105,13 +110,15 @@ export function tournamentAccess(db: Db) {
       rules: row.rules,
       organizer: row.organizer,
       canManage,
+      checkInOpen: checkInOpen(row),
+      streamUrl: row.streamUrl,
       canJudge: canManage || isJudge,
       judges,
       announcements: announcements.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
       mapPool: row.mapPool,
       stages: stages.map((stage) => stage.config),
       ...play.view,
-      registrations: registrations.flatMap(({ id, teamId, status }): Registration[] => {
+      registrations: registrations.flatMap(({ id, teamId, status, checkedInAt }): Registration[] => {
         const team = teamById.get(teamId);
         if (!team) return [];
         const mine = team.captainId === viewer?.id;
@@ -122,6 +129,7 @@ export function tournamentAccess(db: Db) {
           status,
           mine,
           withdrawn: play.withdrawn.has(id),
+          checkedIn: checkedInAt !== null,
           players: players
             .filter((player) => player.registrationId === id)
             .map(({ registrationId: _, ...player }) => player),

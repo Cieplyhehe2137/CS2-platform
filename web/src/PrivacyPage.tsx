@@ -18,14 +18,14 @@ export function PrivacyPage() {
       <h2>Jakie dane zapisujemy</h2>
       <ul>
         <li><strong>Ze Steama:</strong> SteamID, nick i adres avatara. Nie dostajemy Twojego hasła ani adresu e-mail.</li>
-        <li><strong>Z gry w turniejach:</strong> drużyny, role, składy, zgłoszone wyniki, uwagi w sporach i historię decyzji.</li>
+        <li><strong>Z gry w turniejach:</strong> drużyny, role, składy, zgłoszone wyniki, uwagi w sporach, wezwania sędziego i historię decyzji.</li>
         <li><strong>Od Ciebie:</strong> nazwę, tag i logo drużyny, a od organizatora także opis turnieju.</li>
         <li><strong>Od administracji:</strong> role organizatora i sędziego oraz bany: SteamID, powód i termin końca. Ban może też objąć osobę, która nie ma tu konta.</li>
         <li><strong>Technicznie:</strong> datę założenia konta i skrót identyfikatora sesji. Serwer hostingu może też zapisywać adresy IP w swoich logach.</li>
       </ul>
 
       <h2>Co widzą inni</h2>
-      <p>Każdy, także bez logowania, widzi Twój nick, avatar, link do profilu Steam, drużyny, składy i wyniki meczów. Uwagi w sporach widzą tylko kapitanowie obu drużyn, organizator i sędziowie turnieju. Historię zmian widzą organizator i sędziowie. Informację, że gracz ma bana, zobaczy też kapitan zgłaszający go do turnieju, ale powód zna tylko gracz i administrator strony.</p>
+      <p>Każdy, także bez logowania, widzi Twój nick, avatar, link do profilu Steam, drużyny, składy i wyniki meczów. Uwagi w sporach i treść wezwań sędziego widzą tylko kapitanowie obu drużyn, organizator i sędziowie turnieju. Historię zmian widzą organizator i sędziowie. Informację, że gracz ma bana, zobaczy też kapitan zgłaszający go do turnieju, ale powód zna tylko gracz i administrator strony.</p>
 
       <h2>Po co i na jakiej podstawie</h2>
       <ul>
@@ -44,7 +44,7 @@ export function PrivacyPage() {
       <p>Dane konta trzymamy, dopóki go nie usuniesz. Ban trzymamy, dopóki obowiązuje. Sesja wygasa po 30 dniach. Kopie zapasowe bazy znikają po czasie: <Detail of="backups" missing="okres trzymania kopii" />.</p>
 
       <h2 id="usuniecie">Usunięcie konta</h2>
-      <p>Konto usuniesz samodzielnie na <Link to="/konto">stronie konta</Link>. Kasujemy wtedy SteamID, nick, avatar, sesje, członkostwo w drużynach i treść Twoich uwag w sporach. W rozegranych turniejach zostaje „Usunięty gracz”, żeby składy i wyniki innych pozostały czytelne. Nazwa i logo drużyny, która w nich grała, też zostają. Jeśli masz bana, do jego końca zostają też Twój SteamID i powód, żeby usunięcie konta nie zdejmowało kary.</p>
+      <p>Konto usuniesz samodzielnie na <Link to="/konto">stronie konta</Link>. Kasujemy wtedy SteamID, nick, avatar, sesje, członkostwo w drużynach i treść Twoich uwag w sporach i wezwań sędziego. Treść wezwania znika też od razu po jego zamknięciu. W rozegranych turniejach zostaje „Usunięty gracz”, żeby składy i wyniki innych pozostały czytelne. Nazwa i logo drużyny, która w nich grała, też zostają. Jeśli masz bana, do jego końca zostają też Twój SteamID i powód, żeby usunięcie konta nie zdejmowało kary.</p>
 
       <h2>Twoje prawa</h2>
       <p>Możesz zażądać dostępu do danych i ich kopii, sprostowania, usunięcia, ograniczenia przetwarzania lub przeniesienia, a także wnieść sprzeciw. Napisz na {email}. Możesz też złożyć skargę do Prezesa Urzędu Ochrony Danych Osobowych.</p>

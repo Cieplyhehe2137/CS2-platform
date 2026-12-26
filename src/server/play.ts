@@ -19,9 +19,9 @@ import { currentUser } from './auth.ts';
 import type { User } from './auth.ts';
 import { fromJson, rows, run } from './db.ts';
 import type { Db, Queryable } from './db.ts';
-import { dateValue, HttpError, textField } from './http.ts';
-import { loadStages, loadVetoes, matchesOf, openReports, saveState, vetoOf } from './play-state.ts';
-import type { OpenReport, Stage, StageState } from './play-state.ts';
+import { dateValue, HttpError, streamField, textField } from './http.ts';
+import { loadRooms, loadStages, loadVetoes, matchesOf, openReports, saveState, vetoOf } from './play-state.ts';
+import type { OpenReport, Room, Stage, StageState } from './play-state.ts';
 import { invalid, slugParam, tournamentAccess } from './tournament-access.ts';
 
 const MAX_NOTE = 500;
@@ -36,7 +36,7 @@ const ENGINE_MESSAGES: Record<EngineErrorCode, string> = {
 };
 
 function parseMaps(value: unknown): MatchResult {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 3) throw invalid('Podaj wynik każdej mapy.');
+  if (!Array.isArray(value) || value.length < 1 || value.length > 5) throw invalid('Podaj wynik każdej mapy.');
   const maps = value.map((entry): Required<MapScore> => {
     const { map, a, b } = entry ?? {};
     if (!MAPS.includes(map)) throw invalid('Wybierz mapę z listy.');
@@ -73,6 +73,7 @@ interface MatchContext {
   state: StageState;
   match: Match;
   report: OpenReport | undefined;
+  room: Room | undefined;
   mapPool: string[] | null;
   veto: Veto | null;
   moves: VetoMove[];
@@ -148,6 +149,7 @@ export function playRouter(db: Db): Router {
         canJudge,
         veto: vetoOf(state, match, tournament.mapPool, moves),
         moves: moves ?? [],
+        room: (await loadRooms(tx, stage.id)).find((entry) => entry.matchKey === match.id),
         mapPool: tournament.mapPool,
         tournamentId: tournament.id,
         mySide: async () => {
@@ -248,6 +250,76 @@ export function playRouter(db: Db): Router {
     }, 'play'));
   });
 
+  // Po resecie i po zmianie veta drużyny potwierdzają gotowość od nowa.
+  const clearReady = (tx: PoolConnection, stage: Stage, match: Match) =>
+    run(tx, 'UPDATE match_rooms SET ready_a = FALSE, ready_b = FALSE WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
+
+  /** Dopisuje dane do meczu, w którym znamy już obie drużyny i który się nie skończył. */
+  async function saveRoom({ tx, stage, match }: MatchContext, values: Record<string, string | number | boolean | null>) {
+    if (match.status !== 'ready' && match.status !== 'live') {
+      throw new HttpError(409, 'INVALID_STATE', 'W tym meczu nie można tego teraz zmienić.');
+    }
+    // Nazwy kolumn pochodzą tylko z kodu poniżej.
+    const columns = Object.keys(values);
+    await run(tx, `INSERT INTO match_rooms (stage_id, match_key, team_a, team_b, ${columns.join(', ')})
+      VALUES (?, ?, ?, ?, ${columns.map(() => '?').join(', ')})
+      ON DUPLICATE KEY UPDATE ${columns.map((column) => `${column} = VALUES(${column})`).join(', ')}`,
+    [stage.id, match.id, Number(match.teamA), Number(match.teamB), ...Object.values(values)]);
+  }
+
+  // Gdy obie drużyny są gotowe, mecz rusza.
+  router.put(`${MATCH}/ready`, async (req, res) => {
+    const ready: unknown = req.body?.ready;
+    if (typeof ready !== 'boolean') throw invalid('Nieznana decyzja.');
+    res.json(await onMatch(req, 'anyone', async (context) => {
+      const { match, veto, room, mySide, apply } = context;
+      const side = await mySide();
+      if (match.status !== 'ready') throw new HttpError(409, 'INVALID_STATE', 'Ten mecz już ruszył albo jeszcze nie może się zacząć.');
+      if (veto?.next) throw new HttpError(409, 'VETO_PENDING', 'Najpierw dokończcie veto map.');
+      await saveRoom(context, { [side === 'A' ? 'ready_a' : 'ready_b']: ready });
+      if (ready && (side === 'A' ? room?.readyB : room?.readyA) === 1) {
+        await apply({ type: 'start' });
+        await context.log('match_start');
+      }
+    }));
+  });
+
+  router.put(`${MATCH}/room`, async (req, res) => {
+    const address = textField(req, 'address');
+    const password = textField(req, 'password');
+    // Gracze wklejają to do konsoli gry, więc żadnych cudzysłowów, średników ani spacji.
+    if (address && !/^[A-Za-z0-9.-]{1,110}(:\d{1,5})?$/.test(address)) throw invalid('Adres serwera to np. 203.0.113.7:27015.');
+    if (!/^[A-Za-z0-9_.!@#%*+=-]{0,64}$/.test(password)) throw invalid('Hasło serwera: do 64 znaków, bez spacji, cudzysłowów i średników.');
+    if (password && !address) throw invalid('Podaj też adres serwera.');
+    const streamUrl = streamField(req);
+    res.json(await onMatch(req, 'judge', (context) => saveRoom(context, {
+      server_address: address || null, server_password: password || null, stream_url: streamUrl,
+    })));
+  });
+
+  router.post(`${MATCH}/call`, async (req, res) => {
+    const note = textField(req, 'note');
+    if (!note || note.length > MAX_NOTE) throw invalid(`Napisz, co się dzieje (do ${MAX_NOTE} znaków).`);
+    res.status(201).json(await onMatch(req, 'anyone', async (context) => {
+      const side = await context.mySide();
+      if (context.room?.callSide) throw new HttpError(409, 'ALREADY_CALLED', 'Sędzia jest już wezwany do tego meczu.');
+      await saveRoom(context, { call_side: side, call_by: context.user.id, call_note: note });
+      await context.log('call_judge');
+    }));
+  });
+
+  // Zamyka sędzia, gdy pomógł, albo kapitan, który wezwał.
+  router.delete(`${MATCH}/call`, async (req, res) => {
+    res.json(await onMatch(req, 'anyone', async (context) => {
+      if (!context.canJudge && await context.mySide() !== context.room?.callSide) {
+        throw new HttpError(403, 'NOT_YOUR_CALL', 'Wezwanie zamyka sędzia albo drużyna, która go wezwała.');
+      }
+      if (!context.room?.callSide) return;
+      await saveRoom(context, { call_side: null, call_by: null, call_note: null });
+      await context.log('call_done');
+    }));
+  });
+
   const describeStep = ({ type, map, start }: Veto['steps'][number]) =>
     ({ ban: `ban ${map}`, pick: `wybór ${map}`, side: `${map}: start w ${start}` })[type];
 
@@ -261,10 +333,15 @@ export function playRouter(db: Db): Router {
     }
     return veto;
   }
-  const saveMoves = ({ tx, stage, match }: MatchContext, moves: VetoMove[]) => (moves.length === 0
-    ? run(tx, 'DELETE FROM match_vetoes WHERE stage_id = ? AND match_key = ?', [stage.id, match.id])
-    : run(tx, 'REPLACE INTO match_vetoes (stage_id, match_key, team_a, team_b, moves) VALUES (?, ?, ?, ?, ?)',
-      [stage.id, match.id, Number(match.teamA), Number(match.teamB), JSON.stringify(moves)]));
+  async function saveMoves({ tx, stage, match }: MatchContext, moves: VetoMove[]) {
+    await clearReady(tx, stage, match);
+    if (moves.length === 0) {
+      await run(tx, 'DELETE FROM match_vetoes WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
+    } else {
+      await run(tx, 'REPLACE INTO match_vetoes (stage_id, match_key, team_a, team_b, moves) VALUES (?, ?, ?, ?, ?)',
+        [stage.id, match.id, Number(match.teamA), Number(match.teamB), JSON.stringify(moves)]);
+    }
+  }
 
   // Rusza się kapitan, na którego kolej. Organizator i sędzia mogą to zrobić za każdego z nich.
   router.post(`${MATCH}/veto`, async (req, res) => {
@@ -319,8 +396,9 @@ export function playRouter(db: Db): Router {
   });
 
   router.post(`${MATCH}/reset`, async (req, res) => {
-    res.json(await onMatch(req, 'judge', async ({ match, apply, log: record }) => {
+    res.json(await onMatch(req, 'judge', async ({ tx, stage, match, apply, log: record }) => {
       await apply({ type: 'reset' });
+      await clearReady(tx, stage, match);
       await record('reset', { before: match.result });
     }));
   });

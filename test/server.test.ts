@@ -64,7 +64,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 5);
+    assert.equal((await migrate(url!)).length, 6);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -1020,6 +1020,147 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     }
     assert.equal(await code(call('', 'GET', `/invites/${inviteToken}`)), '404 INVITE_NOT_FOUND');
     assert.equal((await call(owner.cookie, 'GET', `${path}/history`)).status, 200);
+  });
+
+  test('check-in: kapitan w swoim oknie, organizator zawsze, zmiana terminu go kasuje', async () => {
+    const { owner, path } = await published(bracket(4));
+    const team = await squad('Alfa');
+    const rival = await squad('Beta');
+    const id = idOf((await register(path, team)).body, team);
+    const checkIn = (cookie: string, checkedIn: unknown = true) =>
+      call<Tournament>(cookie, 'PUT', `${path}/registrations/${id}/check-in`, { checkedIn });
+    assert.equal(await code(checkIn(owner.cookie) as never), '409 NOT_ACCEPTED');
+    await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
+    assert.equal(await code(checkIn(team.cookie) as never), '409 CHECK_IN_CLOSED');
+    assert.equal(await code(checkIn(rival.cookie) as never), '403 NOT_CAPTAIN');
+    assert.equal((await checkIn(owner.cookie)).body.registrations[0]!.checkedIn, true);
+    const startsAt = inDays(1 / 48);
+    const soon = { ...bracket(4), registrationEndsAt: startsAt, startsAt };
+    const moved = (await call<Tournament>(owner.cookie, 'PUT', path, soon)).body;
+    assert.deepEqual([moved.checkInOpen, moved.registrations[0]!.checkedIn], [true, false]);
+    assert.equal((await checkIn(team.cookie, 'tak')).status, 400);
+    assert.equal((await checkIn(team.cookie)).body.registrations[0]!.checkedIn, true);
+    await call(owner.cookie, 'PUT', path, { ...soon, rules: 'Nowe' });
+    assert.equal((await call<Tournament>('', 'GET', path)).body.registrations[0]!.checkedIn, true);
+    assert.equal((await checkIn(team.cookie, false)).body.registrations[0]!.checkedIn, false);
+  });
+
+  test('gotowość: po vecie, a obie drużyny razem uruchamiają mecz', async () => {
+    const { act, own, match, captains } = await running(4, { ...bracket(4), mapPool: ACTIVE_DUTY });
+    const { a, b } = await captains('r1m1');
+    const at = '/stages/1/matches/r1m1';
+    const ready = (cookie: string, value = true) => act(cookie, 'PUT', `${at}/ready`, { ready: value });
+    assert.equal(await code(ready(a)), '409 VETO_PENDING');
+    for (const [step, move] of [...ACTIVE_DUTY.slice(0, 6), 'CT'].entries()) await own('POST', `${at}/veto`, { step, move });
+    assert.equal(await code(ready((await captains('r1m2')).a)), '403 NOT_CAPTAIN');
+    assert.equal((await ready(a)).status, 200);
+    await ready(a, false);
+    await ready(b);
+    assert.deepEqual([(await match('r1m1')).room.readyA, (await match('r1m1')).room.readyB, (await match('r1m1')).status], [false, true, 'ready']);
+    // Cofnięcie veta kasuje gotowość.
+    await own('POST', `${at}/veto/undo`, { step: 7, keep: 6 });
+    assert.equal((await match('r1m1')).room.readyB, false);
+    await own('POST', `${at}/veto`, { step: 6, move: 'T' });
+    assert.deepEqual((await Promise.all([ready(a), ready(b)])).map((entry) => entry.status), [200, 200]);
+    assert.equal((await match('r1m1')).status, 'live');
+    assert.equal(await code(ready(a, false)), '409 INVALID_STATE');
+    assert.equal((await act(a, 'POST', `${at}/reports`, { maps: [{ map: ACTIVE_DUTY[6], a: 13, b: 7 }] })).status, 201);
+    await own('POST', `${at}/reset`);
+    const reset = await match('r1m1');
+    assert.deepEqual([reset.status, reset.room.readyA, reset.veto!.next], ['ready', false, null]);
+  });
+
+  test('dane serwera widzą tylko gracze meczu i sędziowie, a po meczu nikt', async () => {
+    const { act, own, squads, match } = await running(4, bracket(4));
+    const at = '/stages/1/matches/r1m1';
+    const { teamA } = await match('r1m1');
+    const { teamA: otherTeam } = await match('r1m2');
+    const nameOf = (id: number | null) => squads.get(id!)!;
+    const judge = await user('sedzia');
+    await own('PUT', `/judges/${judge.id}`);
+    const room = { address: '203.0.113.7:27015', password: 'tajne-123', streamUrl: 'https://twitch.tv/x' };
+    assert.equal(await code(act(nameOf(teamA).cookie, 'PUT', `${at}/room`, room)), '403 NOT_JUDGE');
+    for (const bad of [{ address: 'x; quit' }, { password: 'a"b' }, { password: 'a;b' }, { password: 'a b' }, { address: '' },
+      { streamUrl: 'javascript:alert(1)' }, { streamUrl: 'http://x.pl' }, { streamUrl: `https://x.pl/${'a'.repeat(200)}` }]) {
+      assert.equal((await act(judge.cookie, 'PUT', `${at}/room`, { ...room, ...bad })).status, 400, JSON.stringify(bad));
+    }
+    assert.equal(await code(act(judge.cookie, 'PUT', '/stages/1/matches/r2m1/room', room)), '409 INVALID_STATE');
+    assert.equal((await act(judge.cookie, 'PUT', `${at}/room`, room)).status, 200);
+
+    const [player] = await rows<{ nick: string }>(db, 'SELECT nick FROM users WHERE id = ?', [nameOf(teamA).ids[3]!]);
+    const seenBy = async (cookie: string) => {
+      const { body } = await act(cookie, 'GET', '');
+      const view = body.play[0]!.matches[0]!.room;
+      if (!view.server) assert.ok(!JSON.stringify(body).includes('tajne-123'));
+      return [view.server?.password ?? null, view.streamUrl];
+    };
+    for (const cookie of [judge.cookie, nameOf(teamA).cookie, (await user(player!.nick)).cookie]) {
+      assert.deepEqual(await seenBy(cookie), ['tajne-123', room.streamUrl]);
+    }
+    for (const cookie of ['', nameOf(otherTeam).cookie]) assert.deepEqual(await seenBy(cookie), [null, room.streamUrl]);
+    await own('PUT', `${at}/result`, maps('A'));
+    for (const cookie of [judge.cookie, nameOf(teamA).cookie]) assert.deepEqual(await seenBy(cookie), [null, room.streamUrl]);
+
+    // Nowa drużyna w finale nie dostaje danych ustawionych dla poprzedniej.
+    await own('PUT', '/stages/1/matches/r1m2/result', maps('A'));
+    await own('PUT', '/stages/1/matches/r2m1/room', room);
+    await own('PUT', `${at}/result`, maps('B'));
+    assert.equal((await match('r2m1')).room.server, null);
+  });
+
+  test('wezwanie sędziego: jedno naraz, ukryte przed innymi, znika z kontem', async () => {
+    const { act, own, match, captains } = await running(4, bracket(4));
+    const { a, b } = await captains('r1m1');
+    const other = (await captains('r1m2')).a;
+    const at = '/stages/1/matches/r1m1/call';
+    assert.equal(await code(act(other, 'POST', at, { note: 'x' })), '403 NOT_CAPTAIN');
+    assert.equal((await act(a, 'POST', at, { note: '' })).status, 400);
+    assert.equal((await act(a, 'POST', at, { note: 'Dzwoń: 500 600 700' })).status, 201);
+    assert.equal(await code(act(b, 'POST', at, { note: 'My też' })), '409 ALREADY_CALLED');
+    assert.deepEqual((await match('r1m1')).room.call, { side: 'A', note: 'Dzwoń: 500 600 700' });
+    for (const cookie of ['', other]) assert.equal((await act(cookie, 'GET', '')).body.play[0]!.matches[0]!.room.call, null);
+    assert.equal(await code(act(b, 'DELETE', at)), '403 NOT_YOUR_CALL');
+    assert.equal((await act(a, 'DELETE', at)).status, 200);
+    assert.equal((await act(b, 'POST', at, { note: 'Brak serwera' })).status, 201);
+    assert.equal((await own('DELETE', at)).status, 200);
+    assert.equal((await match('r1m1')).room.call, null);
+
+    // Treść to dane gracza: znika z kontem i nie trafia do historii.
+    await act(a, 'POST', at, { note: 'Dzwoń: 500 600 700' });
+    const [{ id }] = await rows<{ id: number }>(db, 'SELECT call_by AS id FROM match_rooms') as [{ id: number }];
+    await run(db, 'DELETE FROM team_members WHERE user_id <> ?', [id]);
+    assert.equal((await removeAccount(a)).status, 204);
+    assert.equal((await match('r1m1')).room.call, null);
+    for (const table of ['match_rooms', 'audit_log']) {
+      assert.ok(!JSON.stringify(await rows(db, `SELECT * FROM ${table}`)).includes('500 600'), table);
+    }
+    await act(b, 'POST', at, { note: 'Rywal zniknął' });
+    await own('PUT', '/stages/1/matches/r1m1/result', { walkover: 'B' });
+    await own('POST', '/stages/1/matches/r1m1/reset');
+    assert.equal((await match('r1m1')).room.call, null);
+  });
+
+  test('BO5 tylko w finale, a transmisję turnieju ustawia organizator także w trakcie', async () => {
+    const owner = await organizer('bo5');
+    const stage = { format: 'single_elimination' as const, bestOf: 1 as const, finalBestOf: 5 as const, thirdPlace: false };
+    const bad = settings({ maxTeams: 4, stages: [{ ...stage, bestOf: 5 }] });
+    assert.equal((await call(owner.cookie, 'POST', '/tournaments', bad)).status, 400);
+    const { act, own, match, captains } = await running(4, settings({ maxTeams: 4, stages: [stage] }));
+    for (const key of ['r1m1', 'r1m2']) await own('PUT', `/stages/1/matches/${key}/result`, maps('A'));
+    assert.equal((await match('r2m1')).bestOf, 5);
+    const names = ACTIVE_DUTY.slice(0, 5);
+    const series = (winners: string) => ({
+      maps: [...winners].map((side, index) => ({ map: names[index], a: side === 'A' ? 13 : 4, b: side === 'A' ? 4 : 13 })),
+    });
+    for (const wrong of ['AA', 'AABB', 'AAAB', 'AAAAA']) {
+      assert.equal((await own('PUT', '/stages/1/matches/r2m1/result', series(wrong))).status, 400, wrong);
+    }
+    assert.equal((await own('PUT', '/stages/1/matches/r2m1/result', series('ABABA'))).body.status, 'finished');
+
+    const { a } = await captains('r1m1');
+    assert.equal(await code(act(a, 'PUT', '/stream', { streamUrl: 'https://twitch.tv/x' })), '403 NOT_OWNER');
+    assert.equal((await own('PUT', '/stream', { streamUrl: 'https://twitch.tv/x' })).body.streamUrl, 'https://twitch.tv/x');
+    assert.equal((await own('PUT', '/stream', { streamUrl: '' })).body.streamUrl, null);
   });
 
   const steamIdOf = async (id: number) =>

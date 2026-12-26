@@ -62,7 +62,9 @@ Zacznij od 4 znajomych drużyn w Single Elimination BO1, zanim ogłosisz większ
 
 ## W dniu turnieju
 
-- Zakładka Panel pokazuje, ile spraw czeka na decyzję.
+- Godzinę przed startem kapitanowie potwierdzają obecność. Przed startem sprawdź w Panelu, kogo brakuje.
+- Adres i hasło serwera wpisz w meczu, w „Serwer i transmisja". Zobaczą je tylko gracze tego meczu.
+- Zakładka Panel pokazuje, ile spraw czeka na decyzję. Wezwania sędziego są na samej górze.
 - Swiss: po ostatnim wyniku sprawdź proponowane pary i opublikuj rundę.
 - Zły wynik popraw przed rozpoczęciem następnych meczów. Korekta zmieniająca zwycięzcę
   usuwa późniejszą, nierozpoczętą rundę Swiss. Jeśli mecz zależny już ruszył, trzeba go najpierw zresetować.

@@ -14,6 +14,7 @@ export function OrganizerTools({ tournament, busy, change }: PlayProps) {
   return (
     <>
       <Announcements tournament={tournament} busy={busy} change={change} />
+      <Stream key={tournament.streamUrl} tournament={tournament} busy={busy} change={change} />
       <Judges tournament={tournament} busy={busy} change={change} />
       {accepted.length > 0 && tournament.status !== 'finished' && <RosterChange teams={accepted} busy={busy} change={change} />}
     </>
@@ -44,6 +45,21 @@ function Announcements({ tournament, busy, change }: PlayProps) {
           </li>
         ))}
       </ul>
+    </details>
+  );
+}
+
+function Stream({ tournament, busy, change }: PlayProps) {
+  const [url, setUrl] = useState(tournament.streamUrl ?? '');
+  return (
+    <details>
+      <summary>Transmisja turnieju{!tournament.streamUrl && ' (brak)'}</summary>
+      <form className="card" onSubmit={(e) => { e.preventDefault(); void change('PUT', '/stream', { streamUrl: url }); }}>
+        <label>Link widoczny na górze strony turnieju. Transmisję jednego meczu ustawisz przy meczu.
+          <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" maxLength={200} />
+        </label>
+        <button disabled={busy}>Zapisz link</button>
+      </form>
     </details>
   );
 }

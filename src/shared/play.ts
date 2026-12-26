@@ -22,8 +22,21 @@ export interface MatchView {
   canJudge: boolean;
   /** Zgłoszony wynik; widzą go organizator, sędziowie i kapitanowie meczu. */
   report: ReportView | null;
+  /** Czy oglądający gra w tym meczu albo jest kapitanem jednej z drużyn. */
+  involved: boolean;
+  room: RoomView;
   /** Widoczne dla wszystkich; null, gdy tego meczu veto nie dotyczy. */
   veto: Veto | null;
+}
+
+export interface RoomView {
+  readyA: boolean;
+  readyB: boolean;
+  streamUrl: string | null;
+  /** Tylko dla graczy obu drużyn i sędziów, do końca meczu. */
+  server: { address: string; password: string } | null;
+  /** Otwarte wezwanie sędziego; tylko dla kapitanów meczu i sędziów. */
+  call: { side: Side; note: string } | null;
 }
 
 export interface ReportView {
