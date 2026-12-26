@@ -36,10 +36,12 @@ export function InvitePage() {
   const { team } = invite;
   return (
     <>
+      <div className="hero">
       <p className="muted">Zaproszenie do drużyny</p>
       <div className="row">
-        <Avatar src={team.logoUrl} name={team.tag} large />
+        <Avatar src={team.logoUrl} name={team.tag} size="large" />
         <h1>{team.name}</h1>
+      </div>
       </div>
       {invite.alreadyMember
         ? <p>Jesteś już w tej drużynie. <Link to={`/druzyny/${team.id}`}>Przejdź do niej</Link></p>

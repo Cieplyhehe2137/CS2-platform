@@ -3,6 +3,12 @@ import type { StageConfig, TournamentSummary } from '../../src/shared/tournament
 const dateTime = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' });
 const day = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 export const formatDay = (iso: string) => day.format(new Date(iso));
+const parts = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** Osobne kawałki daty do kafelka z terminem. */
+export function dateParts(iso: string) {
+  const found = new Map(parts.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
+  return { day: found.get('day'), month: found.get('month'), time: `${found.get('hour')}:${found.get('minute')}` };
+}
 export const formatDate = (iso: string) => dateTime.format(new Date(iso));
 
 /** Wartość dla pola datetime-local, w strefie przeglądarki. */

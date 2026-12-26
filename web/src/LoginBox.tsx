@@ -24,14 +24,17 @@ export function LoginBox() {
       <a className="button" href={`/api/auth/steam?next=${encodeURIComponent(pathname)}`}>Zaloguj się przez Steam</a>
       <p className="muted small">Zapiszemy Twój SteamID, nick i avatar. Będą widoczne publicznie. <Link to="/prywatnosc">Polityka prywatności</Link></p>
       {devLogin && (
+        <details>
+        <summary className="muted small">Logowanie testowe (tylko lokalnie)</summary>
         <form className="card" onSubmit={logIn}>
           <label>
-            Logowanie testowe (tylko lokalnie)
+            Nick
             <input value={nick} onChange={(e) => setNick(e.target.value)} placeholder="Dowolny nick" maxLength={32} required />
           </label>
           <button>Zaloguj testowo</button>
           {error && <p className="error" role="alert">{error}</p>}
         </form>
+        </details>
       )}
     </>
   );

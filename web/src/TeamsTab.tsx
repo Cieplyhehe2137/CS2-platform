@@ -28,8 +28,20 @@ export function TeamsTab({ tournament }: { tournament: Tournament }) {
       {accepted.length === 0
         ? <p className="muted">Żadna drużyna nie została jeszcze przyjęta.</p>
         : <p className="muted">W kolejności rozstawienia, ze składami zgłoszonymi do turnieju.</p>}
-      <ol className="list">
-        {accepted.map((entry, index) => <TeamRow key={entry.id} entry={entry} seed={index + 1} />)}
+      <ol className="squads">
+        {accepted.map(({ id, team, players, withdrawn }, index) => (
+          <li key={id} className="squad">
+            <div className="row">
+              <Avatar src={team.logoUrl} name={team.tag} />
+              <Link className="nick" to={`/druzyny/${team.id}`}>{team.name}</Link>
+              <span className="seed" title="Rozstawienie">{index + 1}</span>
+            </div>
+            {withdrawn && <p className="error small">Wycofana z turnieju</p>}
+            <ul>
+              {players.map((player) => <li key={player.id}>{player.nick}{player.role === 'substitute' && ' (rezerwa)'}</li>)}
+            </ul>
+          </li>
+        ))}
       </ol>
     </section>
   );

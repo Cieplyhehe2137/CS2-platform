@@ -38,8 +38,9 @@ export function App() {
   };
   return (
     <SessionContext value={{ ...session, refresh }}>
+      <div className="page">
       <header>
-        <Link to="/" className="brand"><img src="/icon.svg" alt="" width="28" height="28" />Do Trzynastu</Link>
+        <Link to="/" className="brand"><img src="/icon.svg" alt="" width="34" height="34" />Do Trzynastu</Link>
         {session.user && (
           <div className="row">
             <Link to="/konto" className="row account" title="Twoje konto">
@@ -62,7 +63,8 @@ export function App() {
           <Route path="*" element={<><h1>Nie ma takiej strony</h1><Link to="/">Wróć na stronę główną</Link></>} />
         </Routes>
       </main>
-      <footer><Link to="/prywatnosc">Polityka prywatności</Link></footer>
+      <footer><span>Do Trzynastu</span><Link to="/prywatnosc">Polityka prywatności</Link></footer>
+      </div>
     </SessionContext>
   );
 }

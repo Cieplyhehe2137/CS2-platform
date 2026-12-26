@@ -4,7 +4,7 @@ import { describeStage, formatDate } from './format.ts';
 import { LoginBox } from './LoginBox.tsx';
 import { allMatches, bySchedule, isOpen, MatchGrid, teamNames, THIRD_PLACE } from './play-helpers.tsx';
 import type { PlayProps } from './play-helpers.tsx';
-import { useSession } from './session.tsx';
+import { Avatar, useSession } from './session.tsx';
 
 const SHOWN = 3;
 const STATUS: Record<RegistrationStatus, string> = {
@@ -55,10 +55,14 @@ function Podium({ tournament }: { tournament: Tournament }) {
   const third = last.matches.find((match) => match.key === THIRD_PLACE);
   const final = last.matches.filter((match) => match.key !== THIRD_PLACE).at(-1)!;
   const second = final.winner === final.teamA ? final.teamB : final.teamA;
+  const champion = tournament.registrations.find((entry) => entry.id === final.winner)?.team;
   return (
     <section className="podium">
-      <p className="muted">Zwycięzca turnieju</p>
-      <p className="champion">{nameOf(final.winner)}</p>
+      {champion && <Avatar src={champion.logoUrl} name={champion.tag} size="large" />}
+      <div className="grow">
+        <p>Zwycięzca turnieju</p>
+        <p className="champion">{nameOf(final.winner)}</p>
+      </div>
       <p>2. miejsce: {nameOf(second)}{third && <><br />3. miejsce: {nameOf(third.winner)}</>}</p>
     </section>
   );
