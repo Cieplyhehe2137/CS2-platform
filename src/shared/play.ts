@@ -9,6 +9,8 @@ export interface MatchView {
   position: number;
   /** Numer grupy od 1; null poza fazą grupową. */
   group: number | null;
+  /** Część Double Elimination, w której `round` liczy się osobno; null w innych formatach. */
+  bracket: 'upper' | 'lower' | 'final' | null;
   bestOf: BestOf;
   teamA: number | null;
   teamB: number | null;
@@ -114,6 +116,9 @@ export interface HistoryEntry {
 
 /** 1 to grupa A. */
 export const groupName = (group: number) => `Grupa ${String.fromCharCode(64 + group)}`;
+
+/** Runda jednej z drabinek Double Elimination. */
+export const bracketRoundName = (round: number, rounds: number) => (round === rounds ? 'Finał drabinki' : `Runda ${round}`);
 
 export function roundName(format: StageConfig['format'], round: number, rounds: number): string {
   if (format === 'swiss') return `Runda ${round}`;

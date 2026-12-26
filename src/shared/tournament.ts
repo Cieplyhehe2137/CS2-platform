@@ -7,7 +7,12 @@ export type StageConfig =
   | { format: 'swiss'; bestOf: BestOf; decidingBestOf: BestOf }
   /** `advance` drużyn wychodzi z każdej grupy; bez playoffów zawsze jedna, czyli zwycięzca grupy. */
   | { format: 'groups'; bestOf: BestOf; groups: number; advance: number }
-  | { format: 'single_elimination'; bestOf: BestOf; finalBestOf: BestOf; thirdPlace: boolean };
+  | { format: 'single_elimination'; bestOf: BestOf; finalBestOf: BestOf; thirdPlace: boolean }
+  /** `finalBestOf` dotyczy wielkiego finału, w którym gra się jeden mecz bez przewagi. */
+  | { format: 'double_elimination'; bestOf: BestOf; finalBestOf: BestOf };
+
+export type BracketConfig = Extract<StageConfig, { finalBestOf: BestOf }>;
+export const isBracketConfig = (stage: StageConfig): stage is BracketConfig => 'finalBestOf' in stage;
 
 export type TournamentStatus = 'draft' | 'published' | 'running' | 'finished';
 export type RegistrationStatus = 'pending' | 'accepted' | 'rejected';

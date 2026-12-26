@@ -5,7 +5,7 @@ import { CHECK_IN_MINUTES } from '../../src/shared/tournament.ts';
 import type { RegistrationStatus, Tournament } from '../../src/shared/tournament.ts';
 import { describeStage, formatDate } from './format.ts';
 import { LoginBox } from './LoginBox.tsx';
-import { allMatches, bySchedule, isOpen, MatchGrid, teamNames, THIRD_PLACE } from './play-helpers.tsx';
+import { allMatches, byRound, bySchedule, isOpen, MatchGrid, teamNames, THIRD_PLACE } from './play-helpers.tsx';
 import type { PlayProps } from './play-helpers.tsx';
 import { Avatar, useSession } from './session.tsx';
 
@@ -22,7 +22,7 @@ export function OverviewTab(props: PlayProps) {
   const mine = tournament.canManage ? [] : matches.filter((entry) => entry.match.involved && isOpen(entry)).sort(bySchedule).slice(0, SHOWN);
   const upcoming = matches.filter((entry) => isOpen(entry) && !mine.includes(entry)).sort((a, b) => Number(b.match.status === 'live') - Number(a.match.status === 'live') || bySchedule(a, b)).slice(0, SHOWN);
   const results = matches.filter((entry) => entry.match.status === 'finished').toReversed()
-    .sort((a, b) => b.stage.position - a.stage.position || b.match.round - a.match.round).slice(0, SHOWN);
+    .sort((a, b) => byRound(b, a)).slice(0, SHOWN);
   const all = <Link to={`/turnieje/${tournament.slug}/mecze`}>Wszystkie mecze</Link>;
 
   return (
@@ -72,7 +72,10 @@ function Podium({ tournament }: { tournament: Tournament }) {
   const third = last.matches.find((match) => match.key === THIRD_PLACE);
   const final = last.matches.filter((match) => match.key !== THIRD_PLACE).at(-1)!;
   const second = final.winner === final.teamA ? final.teamB : final.teamA;
-  return <Winners tournament={tournament} places={[final.winner, second, ...(third ? [third.winner] : [])]} />;
+  // W Double Elimination trzeci jest przegrany z finału drabinki przegranych.
+  const lower = last.matches.findLast((match) => match.bracket === 'lower');
+  const thirdPlace = third ? [third.winner] : lower ? [lower.winner === lower.teamA ? lower.teamB : lower.teamA] : [];
+  return <Winners tournament={tournament} places={[final.winner, second, ...thirdPlace]} />;
 }
 
 function Winners({ tournament, places: [first = null, second = null, third] }: { tournament: Tournament; places: (number | null)[] }) {

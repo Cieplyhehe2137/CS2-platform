@@ -6,7 +6,7 @@ import type { BestOf } from '../engine/index.ts';
 import { MAX_PLAYERS } from '../shared/api.ts';
 import type { MemberRole } from '../shared/api.ts';
 import { MAPS } from '../shared/cs2.ts';
-import { allowsTeamCount } from '../shared/tournament.ts';
+import { allowsTeamCount, isBracketConfig } from '../shared/tournament.ts';
 import type { StageConfig } from '../shared/tournament.ts';
 import { POOL_SIZE } from '../shared/veto.ts';
 import { assertNotBanned } from './admin.ts';
@@ -53,10 +53,13 @@ function stagesField(value: unknown): StageConfig[] {
         thirdPlace: stage.thirdPlace === true,
       };
     }
+    if (stage?.format === 'double_elimination') {
+      return { format: 'double_elimination', bestOf: bestOf(stage.bestOf), finalBestOf: bestOf(stage.finalBestOf, true) };
+    }
     throw invalid('Nieznany format.');
   });
-  const formats = stages.map((stage) => stage.format).join('+');
-  if (!['single_elimination', 'swiss', 'swiss+single_elimination', 'groups', 'groups+single_elimination'].includes(formats)) {
+  const layout = stages.map((stage) => (isBracketConfig(stage) ? 'bracket' : stage.format)).join('+');
+  if (!['bracket', 'swiss', 'swiss+bracket', 'groups', 'groups+bracket'].includes(layout)) {
     throw invalid('Nieobsługiwany układ faz.');
   }
   if (stages.length === 1 && stages[0]!.format === 'groups' && stages[0]!.advance !== 1) {

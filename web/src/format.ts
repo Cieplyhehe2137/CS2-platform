@@ -25,6 +25,9 @@ export function describeStage(stage: StageConfig): string {
     const split = stage.groups === 1 ? 'Każdy z każdym' : `${stage.groups} ${stage.groups < 5 ? 'grupy' : 'grup'}, każdy z każdym`;
     return `${split}, mecze BO${stage.bestOf}`;
   }
+  if (stage.format === 'double_elimination') {
+    return `Double Elimination, mecze BO${stage.bestOf}, wielki finał BO${stage.finalBestOf}`;
+  }
   const third = stage.thirdPlace ? ', z meczem o 3. miejsce' : '';
   return `Single Elimination, mecze BO${stage.bestOf}, finał BO${stage.finalBestOf}${third}`;
 }

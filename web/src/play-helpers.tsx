@@ -1,4 +1,4 @@
-import { groupName, roundName } from '../../src/shared/play.ts';
+import { bracketRoundName, groupName, roundName } from '../../src/shared/play.ts';
 import type { MatchView, StageView } from '../../src/shared/play.ts';
 import type { Tournament } from '../../src/shared/tournament.ts';
 import { MatchCard } from './MatchCard.tsx';
@@ -27,12 +27,25 @@ export const allMatches = (tournament: Tournament): StageMatch[] =>
 
 export const isOpen = ({ match }: StageMatch) => match.status === 'ready' || match.status === 'live';
 
+/** Kolejność grania w fazie. W Double Elimination obie drabinki idą równolegle. */
+export function orderOf({ bracket, round }: MatchView): number {
+  if (bracket === 'final') return Infinity;
+  if (bracket === 'lower') return round + 1;
+  return bracket === 'upper' ? Math.max(1, 2 * round - 2) : round;
+}
+
+/** Od najwcześniejszych rund. */
+export function byRound(a: StageMatch, b: StageMatch): number {
+  const [first, second] = [orderOf(a.match), orderOf(b.match)];
+  return a.stage.position - b.stage.position || (first === second ? 0 : first - second);
+}
+
 /** Z terminem najpierw, od najwcześniejszego; reszta w kolejności rund. */
 export function bySchedule(a: StageMatch, b: StageMatch): number {
   const time = ({ match }: StageMatch) => (match.scheduledAt ? Date.parse(match.scheduledAt) : Infinity);
   const [first, second] = [time(a), time(b)];
   if (first !== second) return first < second ? -1 : 1;
-  return a.stage.position - b.stage.position || a.match.round - b.match.round || a.match.position - b.match.position;
+  return byRound(a, b) || a.match.position - b.match.position;
 }
 
 export function roundsOf(stage: StageView) {
@@ -50,6 +63,12 @@ function labelOf({ stage, match }: StageMatch): string {
   if (stage.format === 'groups') {
     const isSingle = stage.matches.every((other) => other.group === match.group);
     return `${isSingle ? '' : `${groupName(match.group!)}, `}kolejka ${match.round}`;
+  }
+  if (match.bracket === 'final') return 'Wielki finał';
+  if (match.bracket) {
+    const part = match.bracket === 'upper' ? 'wygranych' : 'przegranych';
+    const count = Math.max(...stage.matches.filter((other) => other.bracket === match.bracket).map((other) => other.round));
+    return match.round === count ? `Finał drabinki ${part}` : `Drabinka ${part}, ${bracketRoundName(match.round, count).toLowerCase()}`;
   }
   const rounds = roundsOf(stage);
   return { Finał: 'Finał', Półfinały: 'Półfinał', Ćwierćfinały: 'Ćwierćfinał' }[rounds[match.round - 1]!.name]
