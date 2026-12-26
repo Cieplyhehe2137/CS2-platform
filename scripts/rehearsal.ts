@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import mysql from 'mysql2/promise';
 import { migrate } from '../src/server/db.ts';
 import type { Session, Team } from '../src/shared/api.ts';
-import { MAPS } from '../src/shared/cs2.ts';
+import { ACTIVE_DUTY, MAPS } from '../src/shared/cs2.ts';
 import type { HistoryEntry, MatchView } from '../src/shared/play.ts';
 import type { Tournament, TournamentSettings } from '../src/shared/tournament.ts';
 
@@ -86,13 +86,13 @@ const random = () => {
 const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!;
 
 /** Losowy, ale możliwy wynik; w BO3 przegrany czasem urywa mapę. */
-function score(match: MatchView, winner: 'A' | 'B') {
+function score(match: MatchView, winner: 'A' | 'B', maps?: string[]) {
   const map = (side: 'A' | 'B', name: string) => {
     const [high, low] = random() < 0.15 ? [16, 14] : [13, Math.floor(random() * 12)];
     return side === 'A' ? { map: name, a: high, b: low } : { map: name, a: low, b: high };
   };
   const start = Math.floor(random() * MAPS.length);
-  const name = (index: number) => MAPS[(start + index) % MAPS.length]!;
+  const name = (index: number) => maps?.[index] ?? MAPS[(start + index) % MAPS.length]!;
   if (match.bestOf === 1) return { maps: [map(winner, name(0))] };
   const loser = winner === 'A' ? 'B' : 'A';
   return { maps: random() < 0.5
@@ -120,6 +120,7 @@ async function rehearse() {
       { format: 'swiss', bestOf: 1, decidingBestOf: 3 },
       { format: 'single_elimination', bestOf: 3, finalBestOf: 3, thirdPlace: true },
     ],
+    mapPool: ACTIVE_DUTY,
   };
   const { slug } = await ok<Tournament>(organizer, 'POST', '/tournaments', settings);
   const path = `/tournaments/${slug}`;
@@ -159,8 +160,21 @@ async function rehearse() {
   const team = (match: MatchView, side: 'A' | 'B') => (side === 'A' ? match.teamA : match.teamB)!;
   const captainOf = (match: MatchView, side: 'A' | 'B') => captains.get(team(match, side))!;
 
+  /** Kapitanowie na zmianę banują i wybierają losowe mapy. */
+  async function doVeto(stage: number, match: MatchView): Promise<string[]> {
+    let veto = match.veto!;
+    while (veto.next) {
+      const { next, available, steps } = veto;
+      const updated: Tournament = await ok<Tournament>(captainOf(match, next.team), 'POST', `${at(stage, match.key)}/veto`,
+        { step: steps.length, move: next.type === 'side' ? pick(['CT', 'T']) : pick(available) });
+      veto = updated.play.find((entry) => entry.position === stage)!.matches.find((entry) => entry.key === match.key)!.veto!;
+      vetoMoves++;
+    }
+    return veto.maps.map((entry) => entry.map);
+  }
+  let vetoMoves = 0;
   async function report(stage: number, match: MatchView, winner: 'A' | 'B', by: 'A' | 'B') {
-    await ok(captainOf(match, by), 'POST', `${at(stage, match.key)}/reports`, score(match, winner));
+    await ok(captainOf(match, by), 'POST', `${at(stage, match.key)}/reports`, score(match, winner, await doVeto(stage, match)));
     const rival = captainOf(match, by === 'A' ? 'B' : 'A');
     const seen = await ok<Tournament>(rival, 'GET', path);
     const { report: found } = seen.play.find((entry) => entry.position === stage)!.matches.find((entry) => entry.key === match.key)!;
@@ -259,7 +273,7 @@ async function rehearse() {
   assert.equal(final.winner, winners.get(`2/${final.key}`));
   for (const match of matchesOf(2)) assert.equal(match.winner, winners.get(`2/${match.key}`), match.key);
   const champion = state.registrations.find((entry) => entry.id === final.winner)!.team.name;
-  passed(`turniej zakończony, wygrywa ${champion}`);
+  passed(`turniej zakończony, wygrywa ${champion}; mapy ustaliło veto (${vetoMoves} ruchów)`);
 
   step('4. Co widzi kibic');
   const visitor = await ok<Tournament>('', 'GET', path);

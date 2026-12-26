@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { BestOf } from '../../src/engine/match.ts';
+import { ACTIVE_DUTY, MAPS } from '../../src/shared/cs2.ts';
 import { allowsTeamCount, MAX_TEAMS, MIN_TEAMS } from '../../src/shared/tournament.ts';
 import type { StageConfig, Tournament, TournamentSettings } from '../../src/shared/tournament.ts';
+import { POOL_SIZE } from '../../src/shared/veto.ts';
 import { api, messageOf } from './api.ts';
 import { toLocalInput } from './format.ts';
 
@@ -33,6 +35,8 @@ export function TournamentForm({ tournament, onSaved }: {
   const [bracketBo, setBracketBo] = useState<BestOf>(savedBracket?.bestOf ?? 3);
   const [finalBo, setFinalBo] = useState<BestOf>(savedBracket?.finalBestOf ?? 3);
   const [thirdPlace, setThirdPlace] = useState(savedBracket?.thirdPlace ?? false);
+  const [hasVeto, setHasVeto] = useState(tournament ? tournament.mapPool !== null : true);
+  const [pool, setPool] = useState(tournament?.mapPool ?? ACTIVE_DUTY);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -48,11 +52,12 @@ export function TournamentForm({ tournament, onSaved }: {
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (hasVeto && pool.length !== POOL_SIZE) return setError(`Pula do veta musi mieć ${POOL_SIZE} map, a zaznaczono ${pool.length}.`);
     setBusy(true);
     setError('');
     try {
       const body: TournamentSettings = {
-        name, rules, maxTeams, stages,
+        name, rules, maxTeams, stages, mapPool: hasVeto ? pool : null,
         registrationEndsAt: new Date(endsAt).toISOString(),
         startsAt: new Date(startsAt).toISOString(),
       };
@@ -113,6 +118,22 @@ export function TournamentForm({ tournament, onSaved }: {
           <input type="checkbox" checked={thirdPlace} onChange={(e) => setThirdPlace(e.target.checked)} />
           Mecz o 3. miejsce
         </label>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={hasVeto} onChange={(e) => setHasVeto(e.target.checked)} />
+        Veto map na stronie
+      </label>
+      {hasVeto && (
+        <fieldset>
+          <legend>Pula map: {pool.length} z {POOL_SIZE}</legend>
+          {MAPS.map((map) => (
+            <label key={map} className="check">
+              <input type="checkbox" checked={pool.includes(map)}
+                onChange={(e) => setPool(e.target.checked ? [...pool, map] : pool.filter((entry) => entry !== map))} />
+              {map}
+            </label>
+          ))}
+        </fieldset>
       )}
       <label>
         Regulamin

@@ -10,12 +10,13 @@ import { isPossibleScore, MAPS } from '../shared/cs2.ts';
 import type { HistoryEntry } from '../shared/play.ts';
 import { allowsTeamCount } from '../shared/tournament.ts';
 import type { Tournament } from '../shared/tournament.ts';
+import type { Veto, VetoMove } from '../shared/veto.ts';
 import { currentUser } from './auth.ts';
 import type { User } from './auth.ts';
 import { fromJson, rows, run } from './db.ts';
 import type { Db } from './db.ts';
 import { dateValue, HttpError, textField } from './http.ts';
-import { loadStages, matchesOf, openReports, saveState } from './play-state.ts';
+import { loadStages, loadVetoes, matchesOf, openReports, saveState, vetoOf } from './play-state.ts';
 import type { OpenReport, Stage, StageState } from './play-state.ts';
 import { invalid, slugParam, tournamentAccess } from './tournament-access.ts';
 
@@ -61,11 +62,15 @@ interface MatchContext {
   tx: PoolConnection;
   user: User;
   tournamentId: number;
+  isOwner: boolean;
   stages: Stage[];
   stage: Stage;
   state: StageState;
   match: Match;
   report: OpenReport | undefined;
+  mapPool: string[] | null;
+  veto: Veto | null;
+  moves: VetoMove[];
   /** Strona, której kapitanem jest zalogowany gracz. */
   mySide: () => Promise<Side>;
   apply: (action: MatchAction) => Promise<void>;
@@ -114,8 +119,13 @@ export function playRouter(db: Db): Router {
       const match = state && matchesOf(state).find((candidate) => candidate.id === req.params.key);
       if (!stage || !state || !match) throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiego meczu.');
       const report = (await openReports(tx, stage.id)).find((candidate) => candidate.matchKey === match.id);
+      const moves = (await loadVetoes(tx, stage.id)).find((entry) => entry.matchKey === match.id)?.moves;
       await work({
         tx, user, stages, stage, state, match, report,
+        isOwner: tournament.ownerId === user.id,
+        veto: vetoOf(state, match, tournament.mapPool, moves),
+        moves: moves ?? [],
+        mapPool: tournament.mapPool,
         tournamentId: tournament.id,
         mySide: async () => {
           const captains = await rows<{ id: number }>(tx, `
@@ -211,6 +221,55 @@ export function playRouter(db: Db): Router {
     }, 'play'));
   });
 
+  const describeStep = ({ type, map, start }: Veto['steps'][number]) =>
+    ({ ban: `ban ${map}`, pick: `wybór ${map}`, side: `${map}: start w ${start}` })[type];
+
+  /** `step` to liczba ruchów, które widział gracz. Chroni przed podwójnym kliknięciem i starą stroną. */
+  function currentVeto(req: Request, { veto, moves, match }: MatchContext): Veto {
+    if (!veto || match.status !== 'ready') {
+      throw new HttpError(409, 'NO_VETO', 'W tym meczu nie można teraz zmieniać veta.');
+    }
+    if (req.body?.step !== moves.length) {
+      throw new HttpError(409, 'VETO_OUTDATED', 'Veto poszło już dalej. Sprawdź, co się zmieniło, i spróbuj jeszcze raz.');
+    }
+    return veto;
+  }
+  const saveMoves = ({ tx, stage, match }: MatchContext, moves: VetoMove[]) => (moves.length === 0
+    ? run(tx, 'DELETE FROM match_vetoes WHERE stage_id = ? AND match_key = ?', [stage.id, match.id])
+    : run(tx, 'REPLACE INTO match_vetoes (stage_id, match_key, team_a, team_b, moves) VALUES (?, ?, ?, ?, ?)',
+      [stage.id, match.id, Number(match.teamA), Number(match.teamB), JSON.stringify(moves)]));
+
+  // Rusza się kapitan, na którego kolej. Organizator może to zrobić za każdego z nich.
+  router.post(`${MATCH}/veto`, async (req, res) => {
+    const move: unknown = req.body?.move;
+    if (typeof move !== 'string') throw invalid('Wybierz mapę albo stronę.');
+    res.json(await onMatch(req, 'anyone', async (context) => {
+      const { isOwner, mySide, state, match, moves, mapPool } = context;
+      const side = isOwner ? null : await mySide();
+      const { next, available } = currentVeto(req, context);
+      if (!next) throw new HttpError(409, 'VETO_DONE', 'Veto w tym meczu już się skończyło.');
+      if (side && side !== next.team) throw new HttpError(403, 'NOT_YOUR_TURN', 'Teraz ruch ma drużyna rywali.');
+      const updated = [...moves, move];
+      const veto = vetoOf(state, match, mapPool, updated);
+      if (!veto) throw invalid(next.type === 'side' ? 'Wybierz CT albo T.' : `Wybierz jedną z map: ${available.join(', ')}.`);
+      await saveMoves(context, updated);
+      if (isOwner) await context.log('veto', { note: describeStep(veto.steps.at(-1)!) });
+    }));
+  });
+
+  // `keep`: ile ruchów zostaje; 0 zaczyna veto od nowa.
+  router.post(`${MATCH}/veto/undo`, async (req, res) => {
+    const keep: unknown = req.body?.keep;
+    res.json(await onMatch(req, 'owner', async (context) => {
+      const { steps } = currentVeto(req, context);
+      if (typeof keep !== 'number' || !Number.isInteger(keep) || keep < 0 || keep >= steps.length) {
+        throw invalid('Nie ma czego cofnąć.');
+      }
+      await saveMoves(context, context.moves.slice(0, keep));
+      await context.log('veto_undo', { note: steps.slice(keep).map(describeStep).join(', ') });
+    }));
+  });
+
   router.put(`${MATCH}/schedule`, async (req, res) => {
     const scheduledAt = req.body?.scheduledAt === null ? null : dateValue(req.body?.scheduledAt);
     res.json(await onMatch(req, 'owner', async ({ tx, stage, match }) => {
@@ -242,7 +301,7 @@ export function playRouter(db: Db): Router {
   router.post(`${MATCH}/reports`, async (req, res) => {
     const result = parseMaps(req.body?.maps);
     res.status(201).json(await onMatch(req, 'anyone', async ({
-      tx, user, stage, match, report, mySide, apply, log: record,
+      tx, user, stage, match, report, veto, mySide, apply, log: record,
     }) => {
       const side = await mySide();
       if (match.status !== 'ready' && match.status !== 'live') {
@@ -253,6 +312,10 @@ export function playRouter(db: Db): Router {
       }
       if (report && report.side !== side) {
         throw new HttpError(409, 'ALREADY_REPORTED', 'Rywal zgłosił już wynik. Potwierdź go albo zgłoś spór.');
+      }
+      if (veto?.next) throw new HttpError(409, 'VETO_PENDING', 'Najpierw dokończcie veto map.');
+      if (veto && result.kind === 'played' && result.maps.some((entry, index) => entry.map !== veto.maps[index]?.map)) {
+        throw invalid('Mapy muszą się zgadzać z vetem.');
       }
       winningSide(result, match.bestOf);
       if (report) await run(tx, "UPDATE result_reports SET status = 'superseded' WHERE id = ?", [report.id]);

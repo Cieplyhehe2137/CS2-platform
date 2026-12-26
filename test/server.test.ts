@@ -12,6 +12,7 @@ import type { Config } from '../src/server/config.ts';
 import { createDb, migrate, rows, run, transaction } from '../src/server/db.ts';
 import type { Db } from '../src/server/db.ts';
 import { tournamentPage } from '../src/server/page.ts';
+import { ACTIVE_DUTY } from '../src/shared/cs2.ts';
 import type { Invite, Session, Team } from '../src/shared/api.ts';
 import type { Tournament, TournamentSettings, TournamentSummary } from '../src/shared/tournament.ts';
 
@@ -62,7 +63,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 3);
+    assert.equal((await migrate(url!)).length, 4);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -323,6 +324,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
       { format: 'swiss', bestOf: 1, decidingBestOf: 3 },
       { format: 'single_elimination', bestOf: 3, finalBestOf: 3, thirdPlace: true },
     ],
+    mapPool: null,
     ...changes,
   });
   const bracket = (maxTeams: number) => settings({
@@ -648,6 +650,83 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.equal(await code(own('PUT', '/stages/1/matches/r2m1/result', maps('A', 3))), '409 INVALID_STATE');
     assert.equal(await code(own('PUT', '/stages/1/matches/r9m9/result', maps('A', 3))), '404 NOT_FOUND');
     assert.equal(await code(own('PUT', '/stages/7/matches/r1m1/result', maps('A', 3))), '404 NOT_FOUND');
+  });
+
+  test('veto: na zmianę, na żywo dla wszystkich, a wynik musi się z nim zgadzać', async () => {
+    const { act, own, match, captains, squads } = await running(4, { ...bracket(4), mapPool: ACTIVE_DUTY });
+    const { a, b } = await captains('r1m1');
+    const other = (await captains('r1m2')).a;
+    const at = '/stages/1/matches/r1m1';
+    const move = (cookie: string, step: number, value: unknown) => act(cookie, 'POST', `${at}/veto`, { step, move: value });
+    const [m1, m2, m3, m4, m5, m6, m7] = ACTIVE_DUTY as [string, string, string, string, string, string, string];
+
+    assert.equal((await match('r2m1')).veto, null);
+    const { teamA } = await match('r1m1');
+    assert.equal(teamA, [...squads.keys()][0], 'zaczyna najwyżej rozstawiona');
+    assert.equal(await code(move('', 0, m1)), '401 NOT_LOGGED_IN');
+    assert.equal(await code(move(other, 0, m1)), '403 NOT_CAPTAIN');
+    assert.equal(await code(move(b, 0, m1)), '403 NOT_YOUR_TURN');
+    assert.equal(await code(move(a, 0, 'Train')), '400 INVALID_INPUT');
+    assert.equal(await code(move(a, 0, null)), '400 INVALID_INPUT');
+    assert.equal(await code(act(a, 'POST', `${at}/reports`, maps('A'))), '409 VETO_PENDING');
+
+    // Podwójne kliknięcie nie zużywa drugiego bana.
+    const clicks = await Promise.all([move(a, 0, m1), move(a, 0, m1)]);
+    assert.deepEqual(clicks.map((click) => click.status).sort(), [200, 409]);
+    await move(a, 1, m2);
+    assert.equal(await code(move(b, 2, m1)), '400 INVALID_INPUT');
+    assert.equal(await code(move(b, 1, m3)), '409 VETO_OUTDATED');
+    const seen = (await act('', 'GET', '')).body.play[0]!.matches[0]!.veto!;
+    assert.deepEqual([seen.steps.length, seen.next!.team, seen.available.length], [2, 'B', 5]);
+
+    for (const [step, map] of [[2, m3], [3, m4], [4, m5]] as const) assert.equal((await move(b, step, map)).status, 200);
+    // Organizator może ruszyć się za kapitana i cofnąć ruch.
+    assert.equal((await own('POST', `${at}/veto`, { step: 5, move: m7 })).status, 200);
+    assert.equal(await code(act(a, 'POST', `${at}/veto/undo`, { step: 6, keep: 5 })), '403 NOT_OWNER');
+    assert.equal(await code(own('POST', `${at}/veto/undo`, { step: 6, keep: 6 })), '400 INVALID_INPUT');
+    assert.equal((await own('POST', `${at}/veto/undo`, { step: 6, keep: 5 })).status, 200);
+    await move(a, 5, m6);
+    assert.equal(await code(move(b, 6, m7)), '400 INVALID_INPUT');
+    await move(b, 6, 'CT');
+    assert.equal(await code(move(a, 7, m1)), '409 VETO_DONE');
+    const { veto } = await match('r1m1');
+    assert.deepEqual([veto!.next, veto!.maps], [null, [{ map: m7, pickedBy: null, startsCt: 'B' }]]);
+
+    assert.equal(await code(act(a, 'POST', `${at}/reports`, { maps: [{ map: m1, a: 13, b: 7 }] })), '400 INVALID_INPUT');
+    assert.equal((await act(a, 'POST', `${at}/reports`, { maps: [{ map: m7, a: 13, b: 7 }] })).status, 201);
+    assert.equal(await code(own('POST', `${at}/veto/undo`, { step: 7, keep: 0 })), '409 NO_VETO');
+    // Decyzja organizatora nie wymaga veta.
+    assert.equal((await own('PUT', '/stages/1/matches/r1m2/result', maps('A'))).status, 200);
+    assert.equal((await match('r1m2')).veto, null);
+    const history = (await own('GET', '/history')).body as unknown as { action: string }[];
+    assert.deepEqual(history.map((entry) => entry.action), ['result', 'report', 'veto_undo', 'veto', 'start']);
+  });
+
+  test('veto znika, gdy korekta zmienia drużyny w meczu, a zostaje po resecie wyniku', async () => {
+    const { act, own, match, captains } = await running(4, { ...bracket(4), mapPool: ACTIVE_DUTY });
+    for (const key of ['r1m1', 'r1m2']) await own('PUT', `/stages/1/matches/${key}/result`, maps('A'));
+    const final = '/stages/1/matches/r2m1';
+    const before = await match('r2m1');
+    const { a, b } = await captains('r2m1');
+    const starter = before.veto!.next!.team === 'A' ? a : b;
+    assert.equal((await act(starter, 'POST', `${final}/veto`, { step: 0, move: 'Nuke' })).status, 200);
+    await own('PUT', `${final}/result`, maps('A'));
+    await own('POST', `${final}/reset`);
+    assert.equal((await match('r2m1')).veto!.steps.length, 1);
+    assert.equal((await own('PUT', '/stages/1/matches/r1m1/result', maps('B'))).status, 200);
+    const after = await match('r2m1');
+    assert.notDeepEqual([after.teamA, after.teamB], [before.teamA, before.teamB]);
+    assert.equal(after.veto!.steps.length, 0);
+  });
+
+  test('pula map: siedem różnych z listy albo brak veta', async () => {
+    const owner = await organizer();
+    const create = (mapPool: unknown) => call<Tournament>(owner.cookie, 'POST', '/tournaments', { ...settings(), mapPool });
+    for (const bad of [[], ACTIVE_DUTY.slice(1), [...ACTIVE_DUTY.slice(1), 'Dust 3'], [...ACTIVE_DUTY.slice(1), 'Nuke'], 'Nuke']) {
+      assert.equal((await create(bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.deepEqual((await create(ACTIVE_DUTY.toReversed())).body.mapPool, ACTIVE_DUTY);
+    assert.equal((await create(null)).body.mapPool, null);
   });
 
   test('spór rozstrzyga organizator', async () => {

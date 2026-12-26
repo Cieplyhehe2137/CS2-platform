@@ -17,6 +17,8 @@ export interface TournamentSettings {
   registrationEndsAt: string;
   startsAt: string;
   stages: StageConfig[];
+  /** Siedem map do veta albo null, gdy drużyny ustalają mapy same. */
+  mapPool: string[] | null;
 }
 
 export interface TournamentSummary {
@@ -44,6 +46,7 @@ export interface Registration {
 export interface Tournament extends TournamentSummary {
   rules: string;
   stages: StageConfig[];
+  mapPool: string[] | null;
   organizer: string;
   canManage: boolean;
   /**

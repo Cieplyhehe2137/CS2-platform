@@ -36,6 +36,7 @@ export function OverviewTab(props: PlayProps) {
           <dt>Start</dt><dd>{formatDate(tournament.startsAt)}</dd>
           <dt>Koniec zapisów</dt><dd>{formatDate(tournament.registrationEndsAt)}</dd>
           <dt>Format</dt><dd>{tournament.stages.map((stage) => <div key={stage.format}>{describeStage(stage)}</div>)}</dd>
+          {tournament.mapPool && <><dt>Pula map</dt><dd>{tournament.mapPool.join(', ')}</dd></>}
           <dt>Drużyny</dt><dd>{tournament.acceptedTeams} z {tournament.maxTeams}</dd>
           <dt>Organizator</dt><dd>{tournament.organizer}</dd>
         </dl>
