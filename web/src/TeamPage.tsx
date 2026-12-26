@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MAX_LOGO_BYTES, MAX_PLAYERS, MAX_SUBSTITUTES } from '../../src/shared/api.ts';
 import type { MemberRole, Team, TeamMember } from '../../src/shared/api.ts';
 import { api, messageOf } from './api.ts';
+import { formatDate } from './format.ts';
 import { Avatar, useSession } from './session.tsx';
 import { TeamForm } from './TeamForm.tsx';
+import { useTitle } from './useTitle.ts';
 
 export function TeamPage() {
   const { id = '' } = useParams();
@@ -15,6 +17,7 @@ export function TeamPage() {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const path = `/teams/${encodeURIComponent(id)}`;
+  useTitle(team?.name);
 
   useEffect(() => {
     let current = true;
@@ -84,7 +87,7 @@ export function TeamPage() {
   const row = (member: TeamMember) => (
     <>
       <Avatar src={member.avatar} name={member.nick} />
-      <span className="nick">{member.nick}</span>
+      <a className="nick" href={`https://steamcommunity.com/profiles/${member.steamId}`} target="_blank" rel="noreferrer">{member.nick}</a>
       {member.id === team.captainId && <span className="badge">Kapitan</span>}
       {isCaptain && (
         <span className="actions">
@@ -120,6 +123,21 @@ export function TeamPage() {
       {error && <p className="error" role="alert">{error}</p>}
       {roster('player', 'Skład', MAX_PLAYERS)}
       {roster('substitute', 'Rezerwowi', MAX_SUBSTITUTES)}
+      {team.tournaments.length > 0 && (
+        <section>
+          <h2>Turnieje</h2>
+          <ul className="list">
+            {team.tournaments.map((tournament) => (
+              <li key={tournament.slug}>
+                <Link to={`/turnieje/${tournament.slug}`} className="row wrap">
+                  <strong className="nick">{tournament.name}</strong>
+                  <span className="muted end">{formatDate(tournament.startsAt)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {isCaptain && (
         <>
           <section>

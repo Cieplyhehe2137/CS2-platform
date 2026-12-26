@@ -41,6 +41,8 @@ export interface TeamMember {
 export interface Team extends TeamSummary {
   captainId: number;
   members: TeamMember[];
+  /** Turnieje, do których drużyna została przyjęta. */
+  tournaments: { slug: string; name: string; startsAt: string }[];
   /** Tylko dla kapitana. */
   inviteToken: string | null;
 }

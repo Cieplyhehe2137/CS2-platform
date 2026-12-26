@@ -51,7 +51,7 @@ export function App() {
           <Route path="/" element={<Home />} />
           <Route path="/druzyny/:id" element={<TeamPage />} />
           <Route path="/dolacz/:token" element={<InvitePage />} />
-          <Route path="/turnieje/:slug" element={<TournamentPage />} />
+          <Route path="/turnieje/:slug/:tab?" element={<TournamentPage />} />
           <Route path="/nowy-turniej" element={<NewTournamentPage />} />
           <Route path="*" element={<><h1>Nie ma takiej strony</h1><Link to="/">Wróć na stronę główną</Link></>} />
         </Routes>

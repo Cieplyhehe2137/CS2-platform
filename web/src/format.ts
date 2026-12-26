@@ -1,6 +1,8 @@
 import type { StageConfig, TournamentSummary } from '../../src/shared/tournament.ts';
 
 const dateTime = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' });
+const day = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+export const formatDay = (iso: string) => day.format(new Date(iso));
 export const formatDate = (iso: string) => dateTime.format(new Date(iso));
 
 /** Wartość dla pola datetime-local, w strefie przeglądarki. */

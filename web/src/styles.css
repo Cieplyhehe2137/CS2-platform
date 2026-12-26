@@ -6,13 +6,14 @@
   --muted: #a3adba;
   --accent: #f0b43c;
   --danger: #ff8f85;
+  --good: #7fd49a;
   font: 16px/1.5 system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
-header, main { max-width: 760px; margin: 0 auto; padding: 16px; }
+header, main { max-width: 960px; margin: 0 auto; padding: 16px; }
 header { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); }
 main { padding-block: 32px 64px; }
 h1 { font-size: 1.75rem; line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
@@ -59,6 +60,7 @@ textarea { resize: vertical; }
 .match summary { cursor: pointer; list-style-position: outside; }
 .match summary::-webkit-details-marker { display: none; }
 .match summary { list-style: none; }
+.match .label { display: block; }
 .match .side { display: flex; justify-content: space-between; gap: 12px; }
 .match .side.winner { font-weight: 700; }
 .match .side.loser { color: var(--muted); }
@@ -69,9 +71,18 @@ textarea { resize: vertical; }
 .match form > label { width: 100%; }
 section > details { margin-top: 12px; }
 .matches { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; align-items: start; }
-.bracket { display: flex; gap: 20px; overflow-x: auto; padding-bottom: 8px; }
-.bracket > div { flex: 1 0 230px; display: flex; flex-direction: column; }
-.column { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 12px; }
+.bracket { display: flex; gap: 32px; overflow-x: auto; padding: 2px 2px 12px; }
+.round { flex: 1 0 210px; max-width: 320px; display: flex; flex-direction: column; }
+.column { flex: 1; display: flex; flex-direction: column; }
+/* Równe wysokości miejsc: środek pary wypada na środku meczu w następnej rundzie. */
+.slot { flex: 1; display: flex; align-items: center; padding: 6px 0; position: relative; }
+button.match { width: 100%; font-weight: 400; color: var(--text); text-align: left; border: 1px solid transparent; }
+button.match:hover, button.match[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
+.round:not(:last-child) .slot::after { content: ''; position: absolute; left: 100%; width: 16px; border-right: 1px solid var(--muted); }
+.round:not(:last-child) .slot:nth-child(odd)::after { top: 50%; bottom: 0; border-top: 1px solid var(--muted); }
+.round:not(:last-child) .slot:nth-child(even)::after { top: 0; bottom: 50%; border-bottom: 1px solid var(--muted); }
+.round:not(:first-child) .slot::before { content: ''; position: absolute; right: 100%; top: 50%; width: 16px; border-top: 1px solid var(--muted); }
+.third { max-width: 320px; }
 h3 { font-size: 1rem; margin: 20px 0 8px; }
 .map-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .map-row input[type="number"] { width: 64px; }
@@ -83,3 +94,19 @@ th { color: var(--muted); font-weight: 400; font-size: .875rem; }
 .pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; }
 button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .attention { border: 1px solid var(--accent); }
+.hero { display: grid; gap: 8px; }
+.hero p { margin: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 20px 0 0; border-bottom: 1px solid var(--line); }
+.tabs a { flex: none; padding: 10px 0; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; }
+.tabs a:hover { color: var(--text); }
+.tabs a.active { color: var(--text); border-color: var(--accent); }
+.tabs a:focus-visible { outline-offset: -2px; }
+.count { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #1b1405; font-size: .8125rem; font-weight: 700; }
+.filter { display: block; max-width: 320px; }
+.podium { background: var(--surface); border-radius: 8px; padding: 16px; margin-top: 24px; }
+.podium p { margin: 0; }
+.podium .champion { font-size: 1.75rem; font-weight: 700; color: var(--accent); margin-bottom: 8px; overflow-wrap: anywhere; }
+td a { color: inherit; }
+.status { color: var(--muted); }
+tr.advanced .status { color: var(--good); }
+tr.eliminated .status { color: var(--danger); }

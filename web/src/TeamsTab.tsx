@@ -1,0 +1,36 @@
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import type { Registration, Tournament } from '../../src/shared/tournament.ts';
+import { Avatar } from './session.tsx';
+
+export function TeamRow({ entry, seed, actions }: { entry: Registration; seed?: number; actions?: ReactNode }) {
+  return (
+    <li className="row">
+      {seed !== undefined && <span className="muted seed">{seed}</span>}
+      <Avatar src={entry.team.logoUrl} name={entry.team.tag} />
+      <div className="nick grow">
+        <Link to={`/druzyny/${entry.team.id}`}><strong>{entry.team.name}</strong></Link>
+        {entry.withdrawn && <span className="muted small"> (wycofana)</span>}
+        <div className="muted small">
+          {entry.players.map((player) => player.nick + (player.role === 'substitute' ? ' (rez.)' : '')).join(', ')}
+        </div>
+      </div>
+      {actions && <span className="actions">{actions}</span>}
+    </li>
+  );
+}
+
+export function TeamsTab({ tournament }: { tournament: Tournament }) {
+  const accepted = tournament.registrations.filter((entry) => entry.status === 'accepted');
+  return (
+    <section>
+      <h2>Drużyny <span className="muted">{accepted.length}/{tournament.maxTeams}</span></h2>
+      {accepted.length === 0
+        ? <p className="muted">Żadna drużyna nie została jeszcze przyjęta.</p>
+        : <p className="muted">W kolejności rozstawienia, ze składami zgłoszonymi do turnieju.</p>}
+      <ol className="list">
+        {accepted.map((entry, index) => <TeamRow key={entry.id} entry={entry} seed={index + 1} />)}
+      </ol>
+    </section>
+  );
+}

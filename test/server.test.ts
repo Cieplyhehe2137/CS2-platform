@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
+import express from 'express';
 import mysql from 'mysql2/promise';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import type { Config } from '../src/server/config.ts';
 import { createDb, migrate, rows, run } from '../src/server/db.ts';
 import type { Db } from '../src/server/db.ts';
+import { tournamentPage } from '../src/server/page.ts';
 import type { Invite, Session, Team } from '../src/shared/api.ts';
 import type { Tournament, TournamentSettings, TournamentSummary } from '../src/shared/tournament.ts';
 
@@ -805,5 +810,40 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     }
     const end = await state();
     assert.deepEqual([end.play[0]!.matches.length, end.proposal, end.playoffSeeds], [10, null, null]);
+  });
+
+  test('podgląd linku: opublikowany turniej tak, szkic nie, a nazwa nie wstrzyknie HTML', async () => {
+    const index = join(await mkdtemp(join(tmpdir(), 'podglad-')), 'index.html');
+    const plain = '<head><title>Platforma turniejowa</title></head>';
+    await writeFile(index, plain);
+    const pages = express().get('/turnieje/:slug{/:tab}', tournamentPage(db, index, ORIGIN));
+    const address = await new Promise<string>((resolve) => {
+      const server = pages.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`));
+      servers.push(server);
+    });
+    const page = async (path: string) => (await fetch(address + path)).text();
+
+    const { owner, path } = await published(settings({ name: '<script>"Puchar" $& \'26' }));
+    const link = path.replace('/tournaments/', '/turnieje/');
+    for (const html of [await page(link), await page(`${link}/mecze`)]) {
+      assert.ok(!html.includes('<script>'));
+      assert.match(html, /og:title" content="&#60;script&#62;&#34;Puchar&#34; \$&#38; &#39;26"/);
+      assert.match(html, /og:description" content="Zapisy otwarte · 0\/8 drużyn · start /);
+      assert.ok(html.includes(`${ORIGIN}${link}"`));
+    }
+    const draft = await call<Tournament>(owner.cookie, 'POST', '/tournaments', settings({ name: 'Tajny' }));
+    assert.equal(await page(`/turnieje/${draft.body.slug}`), plain);
+    assert.equal(await page('/turnieje/nie-ma'), plain);
+    assert.equal(await page('/turnieje/%27%20OR%201'), plain);
+  });
+
+  test('profil drużyny pokazuje tylko turnieje, do których ją przyjęto', async () => {
+    const { owner, path } = await published();
+    const team = await squad('Wilki');
+    const id = idOf((await register(path, team)).body, team);
+    const shown = async () => (await call<Team>('', 'GET', `/teams/${team.teamId}`)).body.tournaments.map((entry) => entry.name);
+    assert.deepEqual(await shown(), []);
+    await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
+    assert.deepEqual(await shown(), ['Zimowy Puchar Łodzi']);
   });
 });

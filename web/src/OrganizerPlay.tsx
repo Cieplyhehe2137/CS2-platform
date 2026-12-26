@@ -5,8 +5,8 @@ import { api, messageOf } from './api.ts';
 import { formatDate } from './format.ts';
 import { MatchCard } from './MatchCard.tsx';
 import type { Change } from './MatchCard.tsx';
-import { teamNames } from './PlaySection.tsx';
-import type { PlayProps } from './PlaySection.tsx';
+import { teamNames } from './play-helpers.tsx';
+import type { PlayProps } from './play-helpers.tsx';
 
 type NameOf = (team: number | null) => string;
 

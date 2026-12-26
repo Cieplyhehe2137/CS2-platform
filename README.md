@@ -1,7 +1,7 @@
 # Platforma turniejowa (nazwa robocza)
 
 Gotowe: silnik drabinek, logowanie przez Steam, drużyny, zapisy, mecze, wyniki i spory.
-Da się przeprowadzić cały turniej. Dopracowana strona publiczna to kolejny etap.
+Da się przeprowadzić cały turniej i pokazać go na publicznej stronie.
 
 - `src/engine` - silnik: czyste funkcje bez bazy, sieci i wiedzy o CS2
 - `src/server` - API (Express, MySQL 8), `migrations` - schemat bazy
@@ -58,6 +58,14 @@ razem kasują bazę z `TEST_DATABASE_URL`; bez tej zmiennej są pomijane.
 - Po starcie nie da się zmienić formatu, drużyn ani składów.
 - Zasady CS2 (możliwe wyniki, lista map) są w `src/shared/cs2.ts`.
 - `audit_log` zapisuje start, rundy, wyniki, spory, resety i wycofania.
+
+## Strona turnieju
+
+- Zakładki mają własne adresy, np. `/turnieje/<slug>/drabinka`. `/mecze?druzyna=<id>` pokazuje
+  mecze jednej drużyny (id zgłoszenia).
+- Otwarta strona odświeża się co 20 sekund, dopóki turniej się nie skończy.
+- Podgląd linku (tytuł i opis, np. na Discordzie) wstawia serwer w `src/server/page.ts`,
+  więc działa po `npm run build` i `npm start`, a nie na serwerze Vite.
 
 ## Na serwerze
 
