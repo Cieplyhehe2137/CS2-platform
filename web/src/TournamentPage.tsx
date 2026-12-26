@@ -91,9 +91,14 @@ export function TournamentPage() {
     <TeamsContext value={teams}>
       <div className="hero with-lineup">
         <div className="hero-text">
-        <span className={`badge ${tournament.status}`}>{statusLabel(tournament)}</span>
+        <p className="kicker">Turniej CS2</p>
         <h1>{tournament.name}</h1>
-        <p className="muted">{formatDate(tournament.startsAt)} · {tournament.acceptedTeams}/{tournament.maxTeams} drużyn · organizuje {tournament.organizer}</p>
+        <span className={`badge ${tournament.status}`}>{statusLabel(tournament)}</span>
+        <div className="meta-chips">
+          <span>Start: <strong>{formatDate(tournament.startsAt)}</strong></span>
+          <span>Drużyny: <strong>{tournament.acceptedTeams} z {tournament.maxTeams}</strong></span>
+          <span>Organizator: <strong>{tournament.organizer}</strong></span>
+        </div>
         {tournament.streamUrl && <StreamLink url={tournament.streamUrl} />}
         </div>
         <div className="lineup">

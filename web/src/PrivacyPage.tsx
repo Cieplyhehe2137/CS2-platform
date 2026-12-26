@@ -21,7 +21,7 @@ export function PrivacyPage() {
         <li><strong>Z gry w turniejach:</strong> drużyny, role, składy, zgłoszone wyniki, uwagi w sporach, wezwania sędziego i historię decyzji.</li>
         <li><strong>Od Ciebie:</strong> nazwę, tag i logo drużyny, a od organizatora także opis turnieju.</li>
         <li><strong>Od administracji:</strong> role organizatora i sędziego oraz bany: SteamID, powód i termin końca. Ban może też objąć osobę, która nie ma tu konta.</li>
-        <li><strong>Technicznie:</strong> datę założenia konta i skrót identyfikatora sesji. Serwer hostingu może też zapisywać adresy IP w swoich logach.</li>
+        <li><strong>Technicznie:</strong> datę założenia konta i skrót identyfikatora sesji. Wybór jasnego lub ciemnego motywu zostaje tylko w Twojej przeglądarce. Serwer hostingu może też zapisywać adresy IP w swoich logach.</li>
       </ul>
 
       <h2>Co widzą inni</h2>
