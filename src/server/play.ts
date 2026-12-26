@@ -1,0 +1,312 @@
+import { Router } from 'express';
+import type { Request } from 'express';
+import type { PoolConnection } from 'mysql2/promise';
+import {
+  createPlayoffs, createSingleElimination, createSwiss, EngineError, publishSwissRound,
+  setSingleEliminationWithdrawal, setSwissWithdrawal, updateSingleElimination, updateSwiss, winningSide,
+} from '../engine/index.ts';
+import type { EngineErrorCode, MapScore, Match, MatchAction, MatchResult, Pairing, Side } from '../engine/index.ts';
+import { isPossibleScore, MAPS } from '../shared/cs2.ts';
+import type { HistoryEntry } from '../shared/play.ts';
+import { allowsTeamCount } from '../shared/tournament.ts';
+import type { Tournament } from '../shared/tournament.ts';
+import { currentUser } from './auth.ts';
+import type { User } from './auth.ts';
+import { rows, run } from './db.ts';
+import type { Db } from './db.ts';
+import { dateValue, HttpError, textField } from './http.ts';
+import { loadStages, matchesOf, openReports, saveState } from './play-state.ts';
+import type { OpenReport, Stage, StageState } from './play-state.ts';
+import { invalid, slugParam, tournamentAccess } from './tournament-access.ts';
+
+const MAX_NOTE = 500;
+
+const ENGINE_MESSAGES: Record<EngineErrorCode, string> = {
+  INVALID_CONFIG: 'Lista drużyn nie pasuje do tej fazy.',
+  INVALID_RESULT: 'Ten wynik nie rozstrzyga meczu.',
+  INVALID_PAIRING: 'Każda drużyna musi zagrać raz, z rywalem o tym samym bilansie.',
+  INVALID_STATE: 'Tego nie da się teraz zrobić. Odśwież stronę.',
+  NOT_FOUND: 'Nie ma takiego meczu lub drużyny w tej fazie.',
+  DEPENDENT_STARTED: 'Od tego wyniku zależą mecze, które już ruszyły. Najpierw je zresetuj',
+};
+
+function parseMaps(value: unknown): MatchResult {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 3) throw invalid('Podaj wynik każdej mapy.');
+  const maps = value.map((entry): Required<MapScore> => {
+    const { map, a, b } = entry ?? {};
+    if (!MAPS.includes(map)) throw invalid('Wybierz mapę z listy.');
+    if (typeof a !== 'number' || typeof b !== 'number' || !isPossibleScore({ a, b })) {
+      throw invalid(`Mapa ${map} nie mogła skończyć się takim wynikiem. Możliwe są np. 13:11 albo 16:14 po dogrywce.`);
+    }
+    return { map, a, b };
+  });
+  if (new Set(maps.map((entry) => entry.map)).size !== maps.length) throw invalid('Każda mapa może wystąpić tylko raz.');
+  return { kind: 'played', maps };
+}
+
+function parseResult(body: unknown): MatchResult {
+  const { walkover, maps } = (body ?? {}) as { walkover?: unknown; maps?: unknown };
+  if (walkover === undefined) return parseMaps(maps);
+  if (walkover !== 'A' && walkover !== 'B') throw invalid('Wskaż zwycięzcę walkowera.');
+  return { kind: 'walkover', winner: walkover };
+}
+
+const otherSide = (side: Side): Side => (side === 'A' ? 'B' : 'A');
+const updateState = (state: StageState, key: string, action: MatchAction): StageState =>
+  state.format === 'swiss' ? updateSwiss(state, key, action) : updateSingleElimination(state, key, action);
+const withdrawIn = (state: StageState, team: string, out: boolean): StageState =>
+  state.format === 'swiss' ? setSwissWithdrawal(state, team, out) : setSingleEliminationWithdrawal(state, team, out);
+
+interface MatchContext {
+  tx: PoolConnection;
+  user: User;
+  tournamentId: number;
+  stages: Stage[];
+  stage: Stage;
+  state: StageState;
+  match: Match;
+  report: OpenReport | undefined;
+  /** Strona, której kapitanem jest zalogowany gracz. */
+  mySide: () => Promise<Side>;
+  apply: (action: MatchAction) => Promise<void>;
+  log: (action: string, details?: HistoryEntry['details']) => Promise<void>;
+}
+
+export function playRouter(db: Db): Router {
+  const router = Router();
+  const { edit, find, findRegistration } = tournamentAccess(db);
+
+  async function teamNames(tx: PoolConnection, ids: (string | null)[]): Promise<string[]> {
+    const names: string[] = [];
+    for (const id of ids) {
+      const [team] = await rows<{ name: string }>(tx,
+        'SELECT t.name FROM registrations r JOIN teams t ON t.id = r.team_id WHERE r.id = ?', [Number(id)]);
+      if (team) names.push(team.name);
+    }
+    return names;
+  }
+
+  const log = (tx: PoolConnection, tournamentId: number, user: User, action: string, details: HistoryEntry['details']) =>
+    run(tx, 'INSERT INTO audit_log (tournament_id, actor_id, action, details) VALUES (?, ?, ?, ?)',
+      [tournamentId, user.id, action, JSON.stringify(details)]);
+
+  /** `edit`, które tłumaczy błędy silnika i nazywa mecze blokujące zmianę. */
+  async function play(...args: Parameters<typeof edit>): Promise<Tournament> {
+    try {
+      return await edit(...args);
+    } catch (error) {
+      if (!(error instanceof EngineError)) throw error;
+      const status = error.code.startsWith('INVALID_') && error.code !== 'INVALID_STATE' ? 400
+        : error.code === 'NOT_FOUND' ? 404 : 409;
+      let message = ENGINE_MESSAGES[error.code];
+      if (error.code === 'DEPENDENT_STARTED') message += `: ${error.matchIds.map(matchLabel).join(', ')}.`;
+      throw new HttpError(status, error.code, message);
+    }
+  }
+  const matchLabel = (key: string) =>
+    key.replace(/^r(\d+)m(\d+)$/, 'runda $1, mecz $2').replace('third', 'mecz o 3. miejsce');
+
+  const onMatch = (req: Request, access: 'owner' | 'anyone', work: (context: MatchContext) => Promise<void>) =>
+    play(req, access, async (tx, tournament, user) => {
+      const stages = await loadStages(tx, tournament.id);
+      const stage = stages.find((candidate) => String(candidate.position) === req.params.stage);
+      const state = stage?.state;
+      const match = state && matchesOf(state).find((candidate) => candidate.id === req.params.key);
+      if (!stage || !state || !match) throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiego meczu.');
+      const report = (await openReports(tx, stage.id)).find((candidate) => candidate.matchKey === match.id);
+      await work({
+        tx, user, stages, stage, state, match, report,
+        tournamentId: tournament.id,
+        mySide: async () => {
+          const captains = await rows<{ id: number }>(tx, `
+            SELECT r.id FROM registrations r JOIN teams t ON t.id = r.team_id
+            WHERE r.tournament_id = ? AND t.captain_id = ?`, [tournament.id, user.id]);
+          const mine = (team: string | null) => captains.some((entry) => String(entry.id) === team);
+          if (mine(match.teamA)) return 'A';
+          if (mine(match.teamB)) return 'B';
+          throw new HttpError(403, 'NOT_CAPTAIN', 'Tylko kapitanowie drużyn z tego meczu mogą to zrobić.');
+        },
+        apply: (action) => saveState(tx, tournament.id, stages, stage, updateState(state, match.id, action)),
+        log: async (action, details = {}) => {
+          await log(tx, tournament.id, user, action, {
+            stage: stage.position, match: match.id, teams: await teamNames(tx, [match.teamA, match.teamB]), ...details,
+          });
+        },
+      });
+    }, 'play');
+
+  const MATCH = '/tournaments/:slug/stages/:stage/matches/:key';
+
+  router.post('/tournaments/:slug/start', async (req, res) => {
+    res.json(await play(req, 'owner', async (tx, tournament, user) => {
+      if (tournament.status !== 'published') {
+        throw new HttpError(409, 'NOT_PUBLISHED', 'Najpierw opublikuj turniej.');
+      }
+      const stages = await loadStages(tx, tournament.id);
+      const accepted = await rows<{ id: number }>(tx, `
+        SELECT id FROM registrations WHERE tournament_id = ? AND status = 'accepted' ORDER BY seed, id`, [tournament.id]);
+      const [first] = stages;
+      if (!first || !allowsTeamCount(stages.map((stage) => stage.config), accepted.length)) {
+        throw new HttpError(409, 'WRONG_TEAM_COUNT', `Przy ${accepted.length} przyjętych drużynach ten format nie ruszy.`);
+      }
+      const teams = accepted.map(({ id }) => String(id));
+      const state = first.config.format === 'swiss'
+        ? createSwiss({ ...first.config, teams }) : createSingleElimination({ ...first.config, teams });
+      await run(tx, `DELETE p FROM registration_players p JOIN registrations r ON r.id = p.registration_id
+        WHERE r.tournament_id = ? AND r.status = 'pending'`, [tournament.id]);
+      await run(tx, "UPDATE registrations SET status = 'rejected' WHERE tournament_id = ? AND status = 'pending'", [tournament.id]);
+      await saveState(tx, tournament.id, stages, first, state);
+      await log(tx, tournament.id, user, 'start', {});
+    }));
+  });
+
+  router.post('/tournaments/:slug/rounds', async (req, res) => {
+    const pairs: unknown = req.body?.pairs;
+    const isPair = (pair: unknown): pair is [number, number] =>
+      Array.isArray(pair) && pair.length === 2 && pair.every(Number.isInteger);
+    if (!Array.isArray(pairs) || !pairs.every(isPair)) throw invalid('Nieprawidłowa lista par.');
+    const scheduledAt = req.body.scheduledAt == null ? null : dateValue(req.body.scheduledAt);
+    res.json(await play(req, 'owner', async (tx, tournament, user) => {
+      const stages = await loadStages(tx, tournament.id);
+      const stage = stages.find((candidate) => candidate.state?.format === 'swiss');
+      if (stage?.state?.format !== 'swiss') throw new HttpError(409, 'NOT_SWISS', 'W tym turnieju nie ma fazy Swiss.');
+      const state = publishSwissRound(stage.state, pairs.map(([a, b]): Pairing => [String(a), String(b)]));
+      await saveState(tx, tournament.id, stages, stage, state);
+      const round = state.rounds.length;
+      if (scheduledAt) {
+        for (const match of matchesOf(state).filter((candidate) => candidate.round === round)) {
+          await run(tx, 'INSERT INTO match_schedule (stage_id, match_key, scheduled_at) VALUES (?, ?, ?)',
+            [stage.id, match.id, scheduledAt]);
+        }
+      }
+      await log(tx, tournament.id, user, 'publish_round', { stage: stage.position, round });
+    }, 'play'));
+  });
+
+  router.post('/tournaments/:slug/playoffs', async (req, res) => {
+    const order: unknown = req.body?.registrationIds;
+    if (!Array.isArray(order) || !order.every(Number.isInteger)) throw invalid('Nieprawidłowa kolejność drużyn.');
+    res.json(await play(req, 'owner', async (tx, tournament, user) => {
+      const stages = await loadStages(tx, tournament.id);
+      const [swiss, playoffs] = stages;
+      if (swiss?.state?.format !== 'swiss' || playoffs?.config.format !== 'single_elimination' || playoffs.state) {
+        throw new HttpError(409, 'NO_PLAYOFFS', 'Nie ma teraz playoffów do rozpoczęcia.');
+      }
+      const state = createPlayoffs(swiss.state, { ...playoffs.config, teams: order.map(String) });
+      await saveState(tx, tournament.id, stages, playoffs, state);
+      await log(tx, tournament.id, user, 'start_playoffs', { stage: playoffs.position });
+    }, 'play'));
+  });
+
+  router.put('/tournaments/:slug/registrations/:registrationId/withdrawal', async (req, res) => {
+    const withdrawn: unknown = req.body?.withdrawn;
+    if (typeof withdrawn !== 'boolean') throw invalid('Nieznana decyzja.');
+    res.json(await play(req, 'owner', async (tx, tournament, user) => {
+      const registration = await findRegistration(tx, req, tournament.id);
+      const stages = await loadStages(tx, tournament.id);
+      const stage = stages.findLast((candidate) => candidate.state !== null)!;
+      const team = String(registration.id);
+      await saveState(tx, tournament.id, stages, stage, withdrawIn(stage.state!, team, withdrawn));
+      await log(tx, tournament.id, user, withdrawn ? 'withdraw' : 'restore', { teams: await teamNames(tx, [team]) });
+    }, 'play'));
+  });
+
+  router.put(`${MATCH}/schedule`, async (req, res) => {
+    const scheduledAt = req.body?.scheduledAt === null ? null : dateValue(req.body?.scheduledAt);
+    res.json(await onMatch(req, 'owner', async ({ tx, stage, match }) => {
+      if (scheduledAt) {
+        await run(tx, 'REPLACE INTO match_schedule (stage_id, match_key, scheduled_at) VALUES (?, ?, ?)',
+          [stage.id, match.id, scheduledAt]);
+      } else {
+        await run(tx, 'DELETE FROM match_schedule WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
+      }
+    }));
+  });
+
+  // Decyzja organizatora: wpisuje, rozstrzyga spór albo koryguje.
+  router.put(`${MATCH}/result`, async (req, res) => {
+    const result = parseResult(req.body);
+    res.json(await onMatch(req, 'owner', async ({ match, apply, log: record }) => {
+      await apply({ type: match.status === 'finished' ? 'correct' : 'report', result });
+      await record('result', { before: match.result, after: result });
+    }));
+  });
+
+  router.post(`${MATCH}/reset`, async (req, res) => {
+    res.json(await onMatch(req, 'owner', async ({ match, apply, log: record }) => {
+      await apply({ type: 'reset' });
+      await record('reset', { before: match.result });
+    }));
+  });
+
+  router.post(`${MATCH}/reports`, async (req, res) => {
+    const result = parseMaps(req.body?.maps);
+    res.status(201).json(await onMatch(req, 'anyone', async ({
+      tx, user, stage, match, report, mySide, apply, log: record,
+    }) => {
+      const side = await mySide();
+      if (match.status !== 'ready' && match.status !== 'live') {
+        throw new HttpError(409, 'INVALID_STATE', 'Do tego meczu nie można teraz zgłosić wyniku.');
+      }
+      if (report?.status === 'disputed') {
+        throw new HttpError(409, 'DISPUTED', 'Wynik jest sporny. Rozstrzygnie go organizator.');
+      }
+      if (report && report.side !== side) {
+        throw new HttpError(409, 'ALREADY_REPORTED', 'Rywal zgłosił już wynik. Potwierdź go albo zgłoś spór.');
+      }
+      winningSide(result, match.bestOf);
+      if (report) await run(tx, "UPDATE result_reports SET status = 'superseded' WHERE id = ?", [report.id]);
+      // Zgłoszenie znaczy, że mecz się odbył, więc od tej chwili blokuje korekty wcześniejszych.
+      if (match.status === 'ready') await apply({ type: 'start' });
+      await run(tx, `INSERT INTO result_reports (stage_id, match_key, side, reported_by, result)
+        VALUES (?, ?, ?, ?, ?)`, [stage.id, match.id, side, user.id, JSON.stringify(result)]);
+      await record('report', { after: result });
+    }));
+  });
+
+  /** Zgłoszenie, na które ma odpowiedzieć rywal; id chroni przed potwierdzeniem niewidzianej zmiany. */
+  async function rivalReport(req: Request, { report, mySide }: MatchContext): Promise<OpenReport> {
+    const side = await mySide();
+    if (!report || report.id !== req.body?.reportId || report.status !== 'pending') {
+      throw new HttpError(409, 'REPORT_OUTDATED', 'To zgłoszenie jest nieaktualne. Odśwież stronę.');
+    }
+    if (report.side !== otherSide(side)) {
+      throw new HttpError(403, 'OWN_REPORT', 'Na zgłoszenie musi odpowiedzieć kapitan rywali.');
+    }
+    return report;
+  }
+
+  router.post(`${MATCH}/confirm`, async (req, res) => {
+    res.json(await onMatch(req, 'anyone', async (context) => {
+      const report = await rivalReport(req, context);
+      await run(context.tx, "UPDATE result_reports SET status = 'confirmed' WHERE id = ?", [report.id]);
+      await context.apply({ type: 'report', result: report.result });
+      await context.log('confirm', { after: report.result });
+    }));
+  });
+
+  router.post(`${MATCH}/dispute`, async (req, res) => {
+    const note = textField(req, 'note');
+    if (!note || note.length > MAX_NOTE) throw invalid(`Napisz, co się nie zgadza (do ${MAX_NOTE} znaków).`);
+    res.json(await onMatch(req, 'anyone', async (context) => {
+      const report = await rivalReport(req, context);
+      await run(context.tx, "UPDATE result_reports SET status = 'disputed', note = ? WHERE id = ?", [note, report.id]);
+      await context.log('dispute', { before: report.result, note });
+    }));
+  });
+
+  router.get('/tournaments/:slug/history', async (req, res) => {
+    const user = await currentUser(db, req);
+    const tournament = await find(db, slugParam(req), user);
+    if (tournament.ownerId !== user?.id) {
+      throw new HttpError(403, 'NOT_OWNER', 'Historię widzi tylko organizator tego turnieju.');
+    }
+    const found = await rows<Omit<HistoryEntry, 'createdAt'> & { createdAt: Date }>(db, `
+      SELECT a.id, u.nick AS actor, a.action, a.details, a.created_at AS createdAt
+      FROM audit_log a JOIN users u ON u.id = a.actor_id
+      WHERE a.tournament_id = ? ORDER BY a.id DESC LIMIT 200`, [tournament.id]);
+    res.json(found.map((entry): HistoryEntry => ({ ...entry, createdAt: entry.createdAt.toISOString() })));
+  });
+
+  return router;
+}

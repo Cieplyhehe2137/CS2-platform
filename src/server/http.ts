@@ -40,3 +40,10 @@ export function textField(req: Request, name: string): string {
   if (typeof value !== 'string') throw new HttpError(400, 'INVALID_INPUT', `Brakuje pola ${name}.`);
   return value.normalize('NFC').trim();
 }
+
+/** Data w ISO 8601, koniecznie w UTC. */
+export function dateValue(value: unknown): Date {
+  const date = typeof value === 'string' && /^\d{4}-\d\d-\d\dT.+Z$/.test(value) ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) throw new HttpError(400, 'INVALID_INPUT', 'Podaj poprawną datę.');
+  return date;
+}

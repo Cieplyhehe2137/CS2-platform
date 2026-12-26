@@ -1,5 +1,6 @@
 import type { MemberRole, TeamSummary } from './api.ts';
 import type { BestOf } from '../engine/match.ts';
+import type { RoundProposalView, StageView } from './play.ts';
 
 export type StageConfig =
   | { format: 'swiss'; bestOf: BestOf; decidingBestOf: BestOf }
@@ -36,6 +37,8 @@ export interface Registration {
   players: { id: number; nick: string; role: MemberRole }[];
   /** Czy oglądający jest kapitanem tej drużyny. */
   mine: boolean;
+  /** Wycofana w trakcie turnieju. */
+  withdrawn: boolean;
 }
 
 export interface Tournament extends TournamentSummary {
@@ -48,6 +51,12 @@ export interface Tournament extends TournamentSummary {
    * i odrzucone widzą tylko organizator i kapitan danej drużyny.
    */
   registrations: Registration[];
+  /** Fazy, które już ruszyły. */
+  play: StageView[];
+  /** Pary do zatwierdzenia; tylko dla organizatora, gdy pora na nową rundę Swiss. */
+  proposal: RoundProposalView | null;
+  /** Awansujący w kolejności tabeli; tylko dla organizatora, gdy pora na playoffy. */
+  playoffSeeds: number[] | null;
 }
 
 export const MIN_TEAMS = 4;
