@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { api, messageOf } from './api.ts';
 import { useSession } from './session.tsx';
 
@@ -22,6 +22,7 @@ export function LoginBox() {
   return (
     <>
       <a className="button" href={`/api/auth/steam?next=${encodeURIComponent(pathname)}`}>Zaloguj się przez Steam</a>
+      <p className="muted small">Zapiszemy Twój SteamID, nick i avatar. Będą widoczne publicznie. <Link to="/prywatnosc">Polityka prywatności</Link></p>
       {devLogin && (
         <form className="card" onSubmit={logIn}>
           <label>

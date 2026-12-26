@@ -6,8 +6,9 @@
       `web/src/App.tsx` i `src/server/page.ts`.
 - [ ] Serwer z Node 24 i MySQL 8.0, najlepiej osobny od innych projektów. Strona musi mieć HTTPS.
 - [ ] Osobna baza i osobny użytkownik MySQL z dostępem tylko do niej.
-- [ ] Informacja o danych: strona zapisuje SteamID, nick i avatar oraz pokazuje je publicznie.
-      Nie ma jeszcze ani polityki prywatności, ani usuwania konta.
+- [ ] Uzupełnij `web/src/operator.ts` (administrator, e-mail, hosting, czas trzymania kopii).
+      Do tego czasu `/prywatnosc` pokazuje w tych miejscach czerwone luki. Przeczytaj całą
+      politykę i sprawdź, czy zgadza się z tym, co robisz.
 
 ## Wdrożenie
 
@@ -44,6 +45,8 @@ mysqldump -u uzytkownik -p --single-transaction --no-tablespaces --result-file=k
 ```
 
 - [ ] Odtwórz jedną kopię do pustej bazy, zanim zaczniesz: `mysql -u uzytkownik -p pusta_baza < kopia.sql`
+
+Kopia zawiera też konta usunięte po jej zrobieniu. Po odtworzeniu bazy usuń je ponownie.
 
 ## Mały turniej na rozgrzewkę
 

@@ -39,6 +39,10 @@ razem kasują bazę z `TEST_DATABASE_URL`; bez tej zmiennej są pomijane.
   serwer z tą opcją nie wystartuje.
 - Organizatora nadaje `npm run organizer -- <SteamID64>`. Ta osoba musi się wcześniej raz zalogować.
 
+- Gracz usuwa konto na `/konto` (`src/server/account.ts`). Jeśli grał w turnieju, zostaje pusty
+  wiersz „Usunięty gracz” bez SteamID. Nowa tabela lub kolumna z danymi gracza wymaga zmiany
+  w tym pliku i w polityce prywatności (`web/src/PrivacyPage.tsx`).
+
 ## Turnieje i zapisy
 
 - Turniej zaczyna jako szkic widoczny tylko dla organizatora. Publikacja otwiera zapisy.
