@@ -2,7 +2,7 @@
 
 ## Przed wdrożeniem
 
-- [ ] Nazwa, logo i domena. Robocza nazwa jest w `web/index.html`, `web/src/useTitle.ts`,
+- [ ] Logo i domena (propozycja: `dotrzynastu.pl`). Nazwa „Do Trzynastu” jest w `web/index.html`, `web/src/useTitle.ts`,
       `web/src/App.tsx` i `src/server/page.ts`.
 - [ ] Serwer z Node 24 i MySQL 8.0, najlepiej osobny od innych projektów. Strona musi mieć HTTPS.
 - [ ] Osobna baza i osobny użytkownik MySQL z dostępem tylko do niej.

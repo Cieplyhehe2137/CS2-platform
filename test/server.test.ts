@@ -814,7 +814,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
 
   test('podgląd linku: opublikowany turniej tak, szkic nie, a nazwa nie wstrzyknie HTML', async () => {
     const index = join(await mkdtemp(join(tmpdir(), 'podglad-')), 'index.html');
-    const plain = '<head><title>Platforma turniejowa</title></head>';
+    const plain = '<head><title>Do Trzynastu</title></head>';
     await writeFile(index, plain);
     const pages = express().get('/turnieje/:slug{/:tab}', tournamentPage(db, index, ORIGIN));
     const address = await new Promise<string>((resolve) => {
