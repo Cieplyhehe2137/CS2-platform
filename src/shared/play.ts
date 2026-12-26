@@ -27,7 +27,23 @@ export interface MatchView {
   room: RoomView;
   /** Widoczne dla wszystkich; null, gdy tego meczu veto nie dotyczy. */
   veto: Veto | null;
+  /** Mecz wczytany na serwer CS2; wynik na żywo widzą wszyscy. */
+  game: GameView | null;
 }
+
+export interface GameView {
+  /** `ended`: serwer skończył, ale strona nie ma pewnego wyniku i musi go wpisać człowiek. */
+  phase: 'loaded' | 'live' | 'ended';
+  paused: boolean;
+  /** Mapy, na których padła już runda, w kolejności grania; ostatnia jest bieżąca. */
+  maps: { map: string; a: number; b: number }[];
+  /** Tylko dla sędziów: wyniki, do których można cofnąć bieżącą mapę. */
+  restorable: { round: number; a: number; b: number }[];
+}
+
+/** Polecenia sędziego dla serwera CS2. */
+export type ServerAction = 'start' | 'pause' | 'unpause' | 'restore' | 'say' | 'end';
+export const MAX_SAY = 120;
 
 export interface RoomView {
   readyA: boolean;

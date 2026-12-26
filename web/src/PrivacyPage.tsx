@@ -18,7 +18,7 @@ export function PrivacyPage() {
       <h2>Jakie dane zapisujemy</h2>
       <ul>
         <li><strong>Ze Steama:</strong> SteamID, nick i adres avatara. Nie dostajemy Twojego hasła ani adresu e-mail.</li>
-        <li><strong>Z gry w turniejach:</strong> drużyny, role, składy, zgłoszone wyniki, uwagi w sporach, wezwania sędziego i historię decyzji.</li>
+        <li><strong>Z gry w turniejach:</strong> drużyny, role, składy, zgłoszone wyniki, uwagi w sporach, wezwania sędziego i historię decyzji, w tym wiadomości sędziego na czat gry.</li>
         <li><strong>Od Ciebie:</strong> nazwę, tag i logo drużyny, a od organizatora także opis turnieju.</li>
         <li><strong>Od administracji:</strong> role organizatora i sędziego oraz bany: SteamID, powód i termin końca. Ban może też objąć osobę, która nie ma tu konta.</li>
         <li><strong>Technicznie:</strong> datę założenia konta i skrót identyfikatora sesji. Wybór jasnego lub ciemnego motywu zostaje tylko w Twojej przeglądarce. Serwer hostingu może też zapisywać adresy IP w swoich logach.</li>
@@ -37,6 +37,7 @@ export function PrivacyPage() {
       <h2>Kto jeszcze ma do nich dostęp</h2>
       <ul>
         <li>Hosting: <Detail of="hosting" missing="nazwa firmy hostingowej" />.</li>
+        <li>Serwer CS2, na którym grasz mecz: dostaje od nas SteamID graczy obu drużyn, organizatora i sędziów, żeby wpuścić właściwe osoby. Odsyła nam wynik.</li>
         <li>Valve (Steam): logowanie odbywa się na stronie Steam, a avatary wczytują się z jego serwerów. Valve dostaje wtedy Twój adres IP. To firma z USA, z <a href="https://store.steampowered.com/privacy_agreement/" target="_blank" rel="noreferrer">własną polityką prywatności</a>.</li>
       </ul>
 

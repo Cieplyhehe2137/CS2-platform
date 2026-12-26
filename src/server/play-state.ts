@@ -1,13 +1,15 @@
 import type { PoolConnection } from 'mysql2/promise';
 import {
   isSwissFinished, playoffsMatchSwiss, proposeSwissRound, qualifiedTeams, singleEliminationMatches,
-  singleEliminationPodium, swissMatches, swissStandings,
+  singleEliminationPodium, swissMatches, swissStandings, updateSingleElimination, updateSwiss,
 } from '../engine/index.ts';
-import type { Match, MatchResult, Side, SingleEliminationState, SwissState } from '../engine/index.ts';
+import type { Match, MatchAction, MatchResult, Side, SingleEliminationState, SwissState } from '../engine/index.ts';
 import type { ReportView, StageView } from '../shared/play.ts';
 import type { StageConfig, Tournament } from '../shared/tournament.ts';
 import { readVeto } from '../shared/veto.ts';
 import type { Veto, VetoMove } from '../shared/veto.ts';
+import { gameView } from './game-score.ts';
+import type { GameMap } from './game-score.ts';
 import { fromJson, rows, run } from './db.ts';
 import type { Queryable } from './db.ts';
 import { HttpError } from './http.ts';
@@ -43,6 +45,9 @@ export async function loadStages(db: Queryable, tournamentId: number): Promise<S
 
 export const matchesOf = (state: StageState): Match[] =>
   state.format === 'swiss' ? swissMatches(state) : singleEliminationMatches(state);
+
+export const updateState = (state: StageState, key: string, action: MatchAction): StageState =>
+  state.format === 'swiss' ? updateSwiss(state, key, action) : updateSingleElimination(state, key, action);
 
 const isFinished = (state: StageState) =>
   state.format === 'swiss' ? isSwissFinished(state) : singleEliminationPodium(state).finished;
@@ -86,6 +91,25 @@ export const loadRooms = (db: Queryable, stageId: number): Promise<Room[]> => ro
          server_address AS address, server_password AS password, stream_url AS streamUrl,
          call_side AS callSide, call_note AS callNote
   FROM match_rooms WHERE stage_id = ?`, [stageId]);
+
+/** Mecz wczytany na serwer CS2. */
+export interface Game {
+  id: number;
+  matchKey: string;
+  teamA: number;
+  teamB: number;
+  serverId: number;
+  phase: 'loading' | 'loaded' | 'live' | 'ended';
+  paused: number;
+  maps: GameMap[];
+}
+
+export async function loadGames(db: Queryable, stageId: number): Promise<Game[]> {
+  const found = await rows<Game>(db, `
+    SELECT id, match_key AS matchKey, team_a AS teamA, team_b AS teamB, server_id AS serverId, phase, paused, maps
+    FROM server_matches WHERE stage_id = ?`, [stageId]);
+  return found.map((game) => ({ ...game, maps: fromJson(game.maps) }));
+}
 
 /** Zaczyna drużyna wyżej rozstawiona. Mecz bez ruchów ma veto tylko, dopóki da się je rozegrać. */
 export function vetoOf(state: StageState, match: Match, pool: string[] | null, moves: VetoMove[] | undefined): Veto | null {
@@ -138,6 +162,9 @@ export async function saveState(
           WHERE stage_id = ? AND match_key = ?`, [stage.id, room.matchKey]);
       }
     }
+    for (const { id } of (await loadGames(tx, stage.id)).filter(changed)) {
+      await run(tx, 'DELETE FROM server_matches WHERE id = ?', [id]);
+    }
     for (const report of await openReports(tx, stage.id)) {
       if (matches.get(report.matchKey)?.status !== 'live') {
         await run(tx, "UPDATE result_reports SET status = 'superseded' WHERE id = ?", [report.id]);
@@ -172,12 +199,13 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
       if (state.withdrawn.includes(team)) withdrawn.add(Number(team));
       else withdrawn.delete(Number(team));
     }
-    const [schedule, reports, vetoes, rooms] = await Promise.all([
+    const [schedule, reports, vetoes, rooms, games] = await Promise.all([
       rows<{ matchKey: string; scheduledAt: Date }>(db,
         'SELECT match_key AS matchKey, scheduled_at AS scheduledAt FROM match_schedule WHERE stage_id = ?', [stageId]),
       openReports(db, stageId),
       mapPool ? loadVetoes(db, stageId) : [],
       loadRooms(db, stageId),
+      loadGames(db, stageId),
     ]);
     const matches = matchesOf(state);
     play.push({
@@ -192,6 +220,8 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
         const canJudge = viewer.canManage || (viewer.isJudge && !involved);
         const room = rooms.find((candidate) => candidate.matchKey === match.id);
         const over = match.status === 'finished';
+        const veto = vetoOf(state, match, mapPool, vetoes.find((entry) => entry.matchKey === match.id)?.moves);
+        const game = over ? undefined : games.find((entry) => entry.matchKey === match.id);
         const report = canJudge || mySide
           ? reports.find((candidate) => candidate.matchKey === match.id) : undefined;
         const reportView: ReportView | null = report ? {
@@ -222,7 +252,8 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
               ? { side: room.callSide, note: room.callNote ?? '' } : null,
           },
           report: reportView,
-          veto: vetoOf(state, match, mapPool, vetoes.find((entry) => entry.matchKey === match.id)?.moves),
+          veto,
+          game: game ? gameView(game, veto?.maps.map((entry) => entry.map) ?? [], canJudge) : null,
         };
       }),
     });

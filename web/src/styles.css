@@ -319,6 +319,10 @@ details.match:hover { border-color: var(--line-strong); }
 .ready > span { display: inline-flex; align-items: center; gap: 8px; color: var(--strong); font-weight: 600; }
 .chip.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
 
+.server { display: grid; gap: 12px; width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.server .map-row { align-items: end; }
+.server button { justify-self: start; }
+
 /* Veto */
 .match .body > .veto { width: 100%; }
 .veto { display: grid; gap: 14px; justify-items: start; }

@@ -8,6 +8,7 @@ import { StreamLink } from './MatchRoom.tsx';
 import { OrganizerPlay } from './OrganizerPlay.tsx';
 import { OrganizerSignup } from './OrganizerSignup.tsx';
 import { OverviewTab } from './OverviewTab.tsx';
+import { ServersContext } from './ServerPanel.tsx';
 import { TeamsContext } from './MatchCard.tsx';
 import { Avatar, useSession } from './session.tsx';
 import { SwissTab } from './SwissTab.tsx';
@@ -88,7 +89,7 @@ export function TournamentPage() {
   if (!current) return <Navigate to={base} replace />;
 
   return (
-    <TeamsContext value={teams}>
+    <TeamsContext value={teams}><ServersContext value={tournament.servers}>
       <div className="hero with-lineup">
         <div className="hero-text">
         <p className="kicker">Turniej CS2</p>
@@ -120,6 +121,6 @@ export function TournamentPage() {
         <p><Link to={`${base}/panel`}>Sprawy czekające na Twoją decyzję: {waiting}</Link></p>
       )}
       {current.view}
-    </TeamsContext>
+    </ServersContext></TeamsContext>
   );
 }

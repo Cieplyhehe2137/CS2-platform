@@ -166,6 +166,15 @@ const ACTIONS: Record<string, string> = {
   veto_undo: 'Cofnięcie veta',
   withdraw: 'Wycofanie drużyny',
   restore: 'Przywrócenie drużyny',
+  server_load: 'Wczytanie meczu na serwer',
+  server_start: 'Wymuszony start na serwerze',
+  server_pause: 'Zatrzymanie meczu',
+  server_unpause: 'Wznowienie meczu',
+  server_restore: 'Cofnięcie rundy',
+  server_say: 'Wiadomość na czat gry',
+  server_end: 'Zakończenie na serwerze',
+  auto_start: 'Start meczu',
+  auto_result: 'Wynik meczu',
 };
 
 const describe = (result: MatchResult | null | undefined, teams: string[]) =>

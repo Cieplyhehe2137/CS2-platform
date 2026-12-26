@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import type { Person } from '../../src/shared/api.ts';
-import { MAX_ANNOUNCEMENT } from '../../src/shared/tournament.ts';
+import { MAX_ANNOUNCEMENT, MAX_SERVERS } from '../../src/shared/tournament.ts';
 import type { Registration } from '../../src/shared/tournament.ts';
 import { formatDate } from './format.ts';
 import { PeopleSearch } from './PeopleSearch.tsx';
@@ -16,6 +16,7 @@ export function OrganizerTools({ tournament, busy, change }: PlayProps) {
       <Announcements tournament={tournament} busy={busy} change={change} />
       <Stream key={tournament.streamUrl} tournament={tournament} busy={busy} change={change} />
       <Judges tournament={tournament} busy={busy} change={change} />
+      {tournament.mapPool && <Servers tournament={tournament} busy={busy} change={change} />}
       {accepted.length > 0 && tournament.status !== 'finished' && <RosterChange teams={accepted} busy={busy} change={change} />}
     </>
   );
@@ -85,6 +86,45 @@ function Judges({ tournament, busy, change }: PlayProps) {
           ? <span className="muted small">{person.id === user?.id ? 'To Ty' : 'Już jest sędzią'}</span>
           : <button className="quiet" disabled={busy} onClick={async () => { if (await change('PUT', `/judges/${person.id}`)) clear(); }}>Dodaj</button>
       )} />
+    </details>
+  );
+}
+
+function Servers({ tournament, busy, change }: PlayProps) {
+  const empty = { name: '', address: '', rconPassword: '' };
+  const [form, setForm] = useState(empty);
+  const { servers } = tournament;
+  const field = (key: keyof typeof empty) => ({
+    value: form[key], required: true, autoComplete: 'off',
+    onChange: (e: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: e.target.value }),
+  });
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    if (await change('POST', '/servers', form)) setForm(empty);
+  };
+  return (
+    <details>
+      <summary>Serwery CS2 ({servers.length})</summary>
+      <p className="muted">Sędzia wczyta na nie mecz po vecie, zatrzyma go albo cofnie rundę, a wynik wróci na stronę sam. Serwer musi mieć plugin MatchZy.</p>
+      <ul className="list">
+        {servers.map((server) => (
+          <li key={server.id} className="row">
+            <span className="nick grow">{server.name} <span className="muted small">{server.address}</span></span>
+            <button className="quiet danger" disabled={busy}
+              onClick={() => window.confirm(`Usunąć serwer ${server.name}? Mecze, które na nim trwają, stracą połączenie ze stroną.`) && change('DELETE', `/servers/${server.id}`)}>Usuń</button>
+          </li>
+        ))}
+      </ul>
+      {servers.length < MAX_SERVERS && (
+        <form className="card" onSubmit={add}>
+          <label>Nazwa<input {...field('name')} placeholder="Serwer 1" minLength={2} maxLength={40} /></label>
+          <label>Adres<input {...field('address')} placeholder="203.0.113.7:27015" maxLength={116} /></label>
+          <label>Hasło zdalnej konsoli (rcon_password). Daje pełną władzę nad serwerem i nikomu go nie pokażemy.
+            <input {...field('rconPassword')} type="password" autoComplete="new-password" maxLength={64} />
+          </label>
+          <button disabled={busy}>Sprawdź i dodaj</button>
+        </form>
+      )}
     </details>
   );
 }

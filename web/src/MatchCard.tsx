@@ -7,6 +7,7 @@ import type { MatchView } from '../../src/shared/play.ts';
 import { formatDate, toLocalInput } from './format.ts';
 import { MatchCall, MatchRoom, MatchTools } from './MatchRoom.tsx';
 import { Pips } from './Pips.tsx';
+import { ServerPanel } from './ServerPanel.tsx';
 import { Avatar } from './session.tsx';
 import { VetoPanel } from './VetoPanel.tsx';
 
@@ -121,19 +122,21 @@ function ScheduleForm({ value, busy, onSave }: {
 
 /** Drużyny, wynik i stan meczu; bez szczegółów i przycisków. */
 export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match' | 'nameOf' | 'label'>) {
-  const { report } = match;
+  const { report, game } = match;
   const teams = useContext(TeamsContext);
+  const playing = match.status === 'live' ? game?.maps.at(-1) : undefined;
   const status = match.status === 'bye' ? 'Wolny los'
     : match.room.call ? 'Sędzia wezwany'
     : report?.disputed ? 'Spór'
       : report ? 'Wynik czeka na potwierdzenie'
         : match.status === 'ready' && match.veto?.next && match.veto.steps.length > 0 ? 'Trwa veto'
         : match.status === 'finished' ? (match.automatic ? 'Walkower po wycofaniu' : 'Zakończony')
-          : match.status === 'live' ? 'Na żywo'
+          : match.status === 'live' ? ['Na żywo', playing?.map, game?.paused && 'pauza'].filter(Boolean).join(' · ')
           : match.scheduledAt ? '' : match.status === 'waiting' ? 'Czeka na drużyny' : 'Termin nieustalony';
   const side = (key: Side, id: number | null) => {
     const team = id === null ? undefined : teams.get(id);
-    const points = score(match.result, key);
+    // W trakcie meczu rundy na bieżącej mapie, po nim wynik.
+    const points = playing ? String(key === 'A' ? playing.a : playing.b) : score(match.result, key);
     return (
       <span className={`side ${match.winner === null ? '' : match.winner === id ? 'winner' : 'loser'}`}>
         {team && <Avatar src={team.logoUrl} name={team.tag} size="small" />}
@@ -146,7 +149,7 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
     <>
       <span className="meta">
         <span>{[label, `BO${match.bestOf}`].filter(Boolean).join(' · ')}</span>
-        <span className={status === 'Na żywo' ? 'live' : undefined}>{[match.scheduledAt && match.status !== 'finished' && match.status !== 'live' && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}</span>
+        <span className={status.startsWith('Na żywo') ? 'live' : undefined}>{[match.scheduledAt && match.status !== 'finished' && match.status !== 'live' && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}</span>
       </span>
       {side('A', match.teamA)}
       {side('B', match.teamB)}
@@ -161,7 +164,10 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
   const path = `/stages/${stage}/matches/${match.key}`;
   const { report, mySide, result, veto, canJudge } = match;
   const playable = match.status === 'ready' || match.status === 'live';
-  const saved = report?.result ?? result;
+  const { game } = match;
+  const played: MatchResult | null = game && game.maps.length > 0 ? { kind: 'played', maps: game.maps } : null;
+  // Podpowiedź z serwera dopiero po meczu, bo w trakcie każda runda kasowałaby wpisywany wynik.
+  const saved = report?.result ?? result ?? (game?.phase === 'ended' ? played : null);
   // Gdy organizator wpisał inne mapy niż w vecie, wraca zwykła lista.
   const fixedMaps = veto && !veto.next && (saved?.kind !== 'played' || saved.maps.every((entry, index) => entry.map === veto.maps[index]?.map))
     ? veto.maps.map((entry) => entry.map) : null;
@@ -173,7 +179,7 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
   const { involved } = match;
   const rivalReady = mySide && match.status === 'ready' && !veto?.next && (mySide === 'A' ? match.room.readyB && !match.room.readyA : match.room.readyA && !match.room.readyB);
   const className = myMove || rivalReady || (canJudge && match.room.call) || (report && (canJudge ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
-  const hasBody = result !== null || match.room.streamUrl !== null || (playable && involved) || (veto !== null && veto.steps.length > 0) || (playable && mySide) || (canJudge && match.status !== 'bye');
+  const hasBody = result !== null || played !== null || match.room.streamUrl !== null || (playable && involved) || (veto !== null && veto.steps.length > 0) || (playable && mySide) || (canJudge && match.status !== 'bye');
   if (!hasBody) return <div className={className}>{head}</div>;
 
   const wide = playable && (involved || canJudge);
@@ -188,6 +194,7 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
       <div className="body">
         <MatchCall {...room} />
         {result && <Maps result={result} names={names} />}
+        {!result && played && <Maps result={played} names={names} />}
         {veto?.next && vetoPanel}
         <div className="split">
           <div className="main">
@@ -215,6 +222,7 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
             )}
             {mySide && playable && mine && !report?.disputed && <p className="muted">Czekamy na odpowiedź rywali. Możesz jeszcze poprawić wynik.</p>}
             <MatchRoom {...room} />
+            <ServerPanel match={match} path={path} busy={busy} change={change} />
             {canReport && (
               <ResultForm key={formKey} bestOf={match.bestOf} initial={saved} fixedMaps={fixedMaps} names={names} busy={busy} label={report ? 'Popraw zgłoszenie' : 'Zgłoś wynik'}
                 onSubmit={(maps) => change('POST', `${path}/reports`, { maps })} />

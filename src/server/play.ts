@@ -1,39 +1,28 @@
 import { Router } from 'express';
 import type { Request } from 'express';
-import type { PoolConnection } from 'mysql2/promise';
 import {
-  createPlayoffs, createSingleElimination, createSwiss, EngineError, publishSwissRound,
-  setSingleEliminationWithdrawal, setSwissWithdrawal, updateSingleElimination, updateSwiss, winningSide,
+  createPlayoffs, createSingleElimination, createSwiss, publishSwissRound,
+  setSingleEliminationWithdrawal, setSwissWithdrawal, winningSide,
 } from '../engine/index.ts';
-import type { EngineErrorCode, MapScore, Match, MatchAction, MatchResult, Pairing, Side } from '../engine/index.ts';
+import type { MapScore, MatchResult, Pairing, Side } from '../engine/index.ts';
 import { isPossibleScore, MAPS } from '../shared/cs2.ts';
 import type { HistoryEntry } from '../shared/play.ts';
 import { assertNotBanned } from './admin.ts';
-import { audit } from './audit.ts';
 import type { AuditDetails } from './audit.ts';
 import { allowsTeamCount } from '../shared/tournament.ts';
-import type { Tournament } from '../shared/tournament.ts';
 import type { Veto, VetoMove } from '../shared/veto.ts';
 import { DELETED_NICK } from './account.ts';
 import { currentUser } from './auth.ts';
-import type { User } from './auth.ts';
 import { fromJson, rows, run } from './db.ts';
-import type { Db, Queryable } from './db.ts';
+import type { Db } from './db.ts';
 import { dateValue, HttpError, streamField, textField } from './http.ts';
-import { loadRooms, loadStages, loadVetoes, matchesOf, openReports, saveState, vetoOf } from './play-state.ts';
-import type { OpenReport, Room, Stage, StageState } from './play-state.ts';
+import { clearReady, MATCH, matchAccess, saveRoom, teamNames } from './match-access.ts';
+import type { MatchContext } from './match-access.ts';
+import { loadStages, matchesOf, saveState, vetoOf } from './play-state.ts';
+import type { OpenReport, StageState } from './play-state.ts';
 import { invalid, slugParam, tournamentAccess } from './tournament-access.ts';
 
 const MAX_NOTE = 500;
-
-const ENGINE_MESSAGES: Record<EngineErrorCode, string> = {
-  INVALID_CONFIG: 'Lista drużyn nie pasuje do tej fazy.',
-  INVALID_RESULT: 'Ten wynik nie rozstrzyga meczu.',
-  INVALID_PAIRING: 'Każda drużyna musi zagrać raz, z rywalem o tym samym bilansie.',
-  INVALID_STATE: 'Tego nie da się teraz zrobić. Odśwież stronę.',
-  NOT_FOUND: 'Nie ma takiego meczu lub drużyny w tej fazie.',
-  DEPENDENT_STARTED: 'Od tego wyniku zależą mecze, które już ruszyły. Najpierw je zresetuj',
-};
 
 function parseMaps(value: unknown): MatchResult {
   if (!Array.isArray(value) || value.length < 1 || value.length > 5) throw invalid('Podaj wynik każdej mapy.');
@@ -57,120 +46,13 @@ function parseResult(body: unknown): MatchResult {
 }
 
 const otherSide = (side: Side): Side => (side === 'A' ? 'B' : 'A');
-const updateState = (state: StageState, key: string, action: MatchAction): StageState =>
-  state.format === 'swiss' ? updateSwiss(state, key, action) : updateSingleElimination(state, key, action);
 const withdrawIn = (state: StageState, team: string, out: boolean): StageState =>
   state.format === 'swiss' ? setSwissWithdrawal(state, team, out) : setSingleEliminationWithdrawal(state, team, out);
 
-interface MatchContext {
-  tx: PoolConnection;
-  user: User;
-  tournamentId: number;
-  /** Organizator albo sędzia, który nie gra w tym meczu. */
-  canJudge: boolean;
-  stages: Stage[];
-  stage: Stage;
-  state: StageState;
-  match: Match;
-  report: OpenReport | undefined;
-  room: Room | undefined;
-  mapPool: string[] | null;
-  veto: Veto | null;
-  moves: VetoMove[];
-  /** Strona, której kapitanem jest zalogowany gracz. */
-  mySide: () => Promise<Side>;
-  apply: (action: MatchAction) => Promise<void>;
-  log: (action: string, details?: AuditDetails) => Promise<void>;
-}
-
 export function playRouter(db: Db): Router {
   const router = Router();
-  const { edit, find, findRegistration } = tournamentAccess(db);
-
-  async function teamNames(tx: PoolConnection, ids: (string | null)[]): Promise<string[]> {
-    const names: string[] = [];
-    for (const id of ids) {
-      const [team] = await rows<{ name: string }>(tx,
-        'SELECT t.name FROM registrations r JOIN teams t ON t.id = r.team_id WHERE r.id = ?', [Number(id)]);
-      if (team) names.push(team.name);
-    }
-    return names;
-  }
-
-  const log = (tx: PoolConnection, tournamentId: number, user: User, action: string, details: AuditDetails) =>
-    audit(tx, tournamentId, user.id, action, details);
-
-  const isJudge = async (source: Queryable, tournamentId: number, userId: number) =>
-    (await rows(source, 'SELECT user_id FROM tournament_judges WHERE tournament_id = ? AND user_id = ?', [tournamentId, userId])).length > 0;
-
-  /** Czy ktoś gra w jednej z drużyn meczu albo jest jej kapitanem. */
-  const playsIn = async (tx: PoolConnection, { teamA, teamB }: Match, userId: number) => (await rows(tx, `
-    SELECT r.id FROM registrations r JOIN teams t ON t.id = r.team_id
-    WHERE r.id IN (?, ?) AND (t.captain_id = ? OR EXISTS (
-      SELECT 1 FROM registration_players p WHERE p.registration_id = r.id AND p.user_id = ?))`,
-  [Number(teamA), Number(teamB), userId, userId])).length > 0;
-
-  /** `edit`, które tłumaczy błędy silnika i nazywa mecze blokujące zmianę. */
-  async function play(...args: Parameters<typeof edit>): Promise<Tournament> {
-    try {
-      return await edit(...args);
-    } catch (error) {
-      if (!(error instanceof EngineError)) throw error;
-      const status = error.code.startsWith('INVALID_') && error.code !== 'INVALID_STATE' ? 400
-        : error.code === 'NOT_FOUND' ? 404 : 409;
-      let message = ENGINE_MESSAGES[error.code];
-      if (error.code === 'DEPENDENT_STARTED') message += `: ${error.matchIds.map(matchLabel).join(', ')}.`;
-      throw new HttpError(status, error.code, message);
-    }
-  }
-  const matchLabel = (key: string) =>
-    key.replace(/^r(\d+)m(\d+)$/, 'runda $1, mecz $2').replace('third', 'mecz o 3. miejsce');
-
-  const onMatch = (req: Request, access: 'judge' | 'anyone', work: (context: MatchContext) => Promise<void>) =>
-    play(req, 'anyone', async (tx, tournament, user) => {
-      const isOwner = tournament.ownerId === user.id;
-      const judge = isOwner || await isJudge(tx, tournament.id, user.id);
-      if (access === 'judge' && !judge) {
-        throw new HttpError(403, 'NOT_JUDGE', 'Mogą to zrobić tylko organizator i sędziowie tego turnieju.');
-      }
-      const stages = await loadStages(tx, tournament.id);
-      const stage = stages.find((candidate) => String(candidate.position) === req.params.stage);
-      const state = stage?.state;
-      const match = state && matchesOf(state).find((candidate) => candidate.id === req.params.key);
-      if (!stage || !state || !match) throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiego meczu.');
-      const canJudge = isOwner || (judge && !await playsIn(tx, match, user.id));
-      if (access === 'judge' && !canJudge) {
-        throw new HttpError(403, 'OWN_MATCH', 'Nie możesz sędziować meczu swojej drużyny.');
-      }
-      const report = (await openReports(tx, stage.id)).find((candidate) => candidate.matchKey === match.id);
-      const moves = (await loadVetoes(tx, stage.id)).find((entry) => entry.matchKey === match.id)?.moves;
-      await work({
-        tx, user, stages, stage, state, match, report,
-        canJudge,
-        veto: vetoOf(state, match, tournament.mapPool, moves),
-        moves: moves ?? [],
-        room: (await loadRooms(tx, stage.id)).find((entry) => entry.matchKey === match.id),
-        mapPool: tournament.mapPool,
-        tournamentId: tournament.id,
-        mySide: async () => {
-          const captains = await rows<{ id: number }>(tx, `
-            SELECT r.id FROM registrations r JOIN teams t ON t.id = r.team_id
-            WHERE r.tournament_id = ? AND t.captain_id = ?`, [tournament.id, user.id]);
-          const mine = (team: string | null) => captains.some((entry) => String(entry.id) === team);
-          if (mine(match.teamA)) return 'A';
-          if (mine(match.teamB)) return 'B';
-          throw new HttpError(403, 'NOT_CAPTAIN', 'Tylko kapitanowie drużyn z tego meczu mogą to zrobić.');
-        },
-        apply: (action) => saveState(tx, tournament.id, stages, stage, updateState(state, match.id, action)),
-        log: async (action, details = {}) => {
-          await log(tx, tournament.id, user, action, {
-            stage: stage.position, match: match.id, teams: await teamNames(tx, [match.teamA, match.teamB]), ...details,
-          });
-        },
-      });
-    }, 'play');
-
-  const MATCH = '/tournaments/:slug/stages/:stage/matches/:key';
+  const { find, findRegistration } = tournamentAccess(db);
+  const { play, onMatch, isJudge, log } = matchAccess(db);
 
   router.post('/tournaments/:slug/start', async (req, res) => {
     res.json(await play(req, 'owner', async (tx, tournament, user) => {
@@ -249,23 +131,6 @@ export function playRouter(db: Db): Router {
       await log(tx, tournament.id, user, withdrawn ? 'withdraw' : 'restore', { teams: await teamNames(tx, [team]) });
     }, 'play'));
   });
-
-  // Po resecie i po zmianie veta drużyny potwierdzają gotowość od nowa.
-  const clearReady = (tx: PoolConnection, stage: Stage, match: Match) =>
-    run(tx, 'UPDATE match_rooms SET ready_a = FALSE, ready_b = FALSE WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
-
-  /** Dopisuje dane do meczu, w którym znamy już obie drużyny i który się nie skończył. */
-  async function saveRoom({ tx, stage, match }: MatchContext, values: Record<string, string | number | boolean | null>) {
-    if (match.status !== 'ready' && match.status !== 'live') {
-      throw new HttpError(409, 'INVALID_STATE', 'W tym meczu nie można tego teraz zmienić.');
-    }
-    // Nazwy kolumn pochodzą tylko z kodu poniżej.
-    const columns = Object.keys(values);
-    await run(tx, `INSERT INTO match_rooms (stage_id, match_key, team_a, team_b, ${columns.join(', ')})
-      VALUES (?, ?, ?, ?, ${columns.map(() => '?').join(', ')})
-      ON DUPLICATE KEY UPDATE ${columns.map((column) => `${column} = VALUES(${column})`).join(', ')}`,
-    [stage.id, match.id, Number(match.teamA), Number(match.teamB), ...Object.values(values)]);
-  }
 
   // Gdy obie drużyny są gotowe, mecz rusza.
   router.put(`${MATCH}/ready`, async (req, res) => {
@@ -399,6 +264,8 @@ export function playRouter(db: Db): Router {
     res.json(await onMatch(req, 'judge', async ({ tx, stage, match, apply, log: record }) => {
       await apply({ type: 'reset' });
       await clearReady(tx, stage, match);
+      // Zdarzenia z serwera nie mogą już wpisać wyniku, który sędzia właśnie skasował.
+      await run(tx, 'DELETE FROM server_matches WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
       await record('reset', { before: match.result });
     }));
   });
@@ -470,7 +337,7 @@ export function playRouter(db: Db): Router {
       throw new HttpError(403, 'NOT_JUDGE', 'Historię widzą tylko organizator i sędziowie tego turnieju.');
     }
     const found = await rows<{ id: number; actor: string; action: string; details: AuditDetails; createdAt: Date }>(db, `
-      SELECT a.id, u.nick AS actor, a.action, a.details, a.created_at AS createdAt
+      SELECT a.id, IF(a.action LIKE 'auto\\_%', 'Serwer CS2', u.nick) AS actor, a.action, a.details, a.created_at AS createdAt
       FROM audit_log a JOIN users u ON u.id = a.actor_id
       WHERE a.tournament_id = ? ORDER BY a.id DESC LIMIT 200`, [tournament.id]);
     const entries = found.map((entry) => ({ ...entry, details: fromJson(entry.details) }));

@@ -3,7 +3,7 @@ import type { Tournament } from '../../src/shared/tournament.ts';
 import { api, messageOf } from './api.ts';
 
 const REFRESH_MS = 20_000;
-/** Gdy trwa veto albo rywale czekają na gotowość, zmiany mają być widoczne prawie od razu. */
+/** Gdy trwa veto, rywale czekają na gotowość albo nasz mecz jest na serwerze, zmiany mają być widoczne prawie od razu. */
 const FAST_REFRESH_MS = 3_000;
 
 /** Turniej, który sam się odświeża, dopóki karta jest widoczna i turniej się nie skończył. */
@@ -33,8 +33,9 @@ export function useTournament(slug: string, viewerId: number | undefined) {
 
   const live = tournament?.status === 'published' || tournament?.status === 'running';
   const hurry = tournament?.play.some((stage) => stage.matches.some(
-    ({ status, veto, room, involved }) => status === 'ready'
-      && (veto?.next ? veto.steps.length > 0 : involved && (room.readyA || room.readyB)),
+    ({ status, veto, room, involved, canJudge, game }) => (status === 'ready'
+      && (veto?.next ? veto.steps.length > 0 : involved && (room.readyA || room.readyB)))
+      || (game !== null && (involved || canJudge)),
   ));
   useEffect(() => {
     if (!live) return;
