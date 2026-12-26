@@ -13,6 +13,7 @@ import type { GameMap } from './game-score.ts';
 import { fromJson, rows, run } from './db.ts';
 import type { Queryable } from './db.ts';
 import { HttpError } from './http.ts';
+import { isShown, loadStatsRows } from './player-stats.ts';
 
 /** W stanie silnika drużyna to id zgłoszenia zapisane jako tekst. */
 export type StageState = SwissState | SingleEliminationState;
@@ -165,6 +166,11 @@ export async function saveState(
     for (const { id } of (await loadGames(tx, stage.id)).filter(changed)) {
       await run(tx, 'DELETE FROM server_matches WHERE id = ?', [id]);
     }
+    const stats = await rows<{ matchKey: string; teamA: number; teamB: number }>(tx, `
+      SELECT DISTINCT match_key AS matchKey, team_a AS teamA, team_b AS teamB FROM map_stats WHERE stage_id = ?`, [stage.id]);
+    for (const { matchKey } of stats.filter(changed)) {
+      await run(tx, 'DELETE FROM map_stats WHERE stage_id = ? AND match_key = ?', [stage.id, matchKey]);
+    }
     for (const report of await openReports(tx, stage.id)) {
       if (matches.get(report.matchKey)?.status !== 'live') {
         await run(tx, "UPDATE result_reports SET status = 'superseded' WHERE id = ?", [report.id]);
@@ -199,13 +205,14 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
       if (state.withdrawn.includes(team)) withdrawn.add(Number(team));
       else withdrawn.delete(Number(team));
     }
-    const [schedule, reports, vetoes, rooms, games] = await Promise.all([
+    const [schedule, reports, vetoes, rooms, games, stats] = await Promise.all([
       rows<{ matchKey: string; scheduledAt: Date }>(db,
         'SELECT match_key AS matchKey, scheduled_at AS scheduledAt FROM match_schedule WHERE stage_id = ?', [stageId]),
       openReports(db, stageId),
       mapPool ? loadVetoes(db, stageId) : [],
       loadRooms(db, stageId),
       loadGames(db, stageId),
+      loadStatsRows(db, stageId),
     ]);
     const matches = matchesOf(state);
     play.push({
@@ -254,6 +261,7 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
           report: reportView,
           veto,
           game: game ? gameView(game, veto?.maps.map((entry) => entry.map) ?? [], canJudge) : null,
+          hasStats: stats.some((row) => isShown(match, row)),
         };
       }),
     });

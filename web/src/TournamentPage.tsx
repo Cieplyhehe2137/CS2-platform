@@ -11,6 +11,7 @@ import { OverviewTab } from './OverviewTab.tsx';
 import { ServersContext } from './ServerPanel.tsx';
 import { TeamsContext } from './MatchCard.tsx';
 import { Avatar, useSession } from './session.tsx';
+import { StatsTab } from './StatsTab.tsx';
 import { SwissTab } from './SwissTab.tsx';
 import { TeamsTab } from './TeamsTab.tsx';
 import { TournamentForm } from './TournamentForm.tsx';
@@ -73,6 +74,10 @@ export function TournamentPage() {
     { id: 'drabinka', name: 'Drabinka', show: has('single_elimination'), view: <BracketTab {...props} /> },
     { id: 'tabela', name: 'Tabela Swiss', show: has('swiss'), view: <SwissTab {...props} /> },
     { id: 'mecze', name: 'Mecze', show: started, view: <MatchesTab {...props} /> },
+    {
+      id: 'statystyki', name: 'Statystyki', view: <StatsTab tournament={tournament} />,
+      show: tournament.play.some((stage) => stage.matches.some((match) => match.status === 'finished' && match.hasStats)),
+    },
     { id: 'druzyny', name: 'Drużyny', show: true, view: <TeamsTab tournament={tournament} /> },
     {
       id: 'regulamin', name: 'Regulamin', show: tournament.rules !== '',

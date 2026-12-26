@@ -29,6 +29,8 @@ export interface MatchView {
   veto: Veto | null;
   /** Mecz wczytany na serwer CS2; wynik na żywo widzą wszyscy. */
   game: GameView | null;
+  /** Czy są statystyki graczy z tego meczu. */
+  hasStats: boolean;
 }
 
 export interface GameView {

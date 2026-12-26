@@ -1,10 +1,12 @@
 import { createContext, useContext, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useParams } from 'react-router-dom';
 import type { BestOf, MatchResult, Side } from '../../src/engine/match.ts';
 import type { TeamSummary } from '../../src/shared/api.ts';
 import { MAPS } from '../../src/shared/cs2.ts';
 import type { MatchView } from '../../src/shared/play.ts';
 import { formatDate, toLocalInput } from './format.ts';
+import { MatchStats } from './MatchStats.tsx';
 import { MatchCall, MatchRoom, MatchTools } from './MatchRoom.tsx';
 import { Pips } from './Pips.tsx';
 import { ServerPanel } from './ServerPanel.tsx';
@@ -160,6 +162,7 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
 export function MatchCard({ stage, match, label, nameOf, busy, change, open = false }: MatchCardProps) {
   const [disputing, setDisputing] = useState(false);
   const [note, setNote] = useState('');
+  const { slug = '' } = useParams();
   const names: [string, string] = [nameOf(match.teamA), nameOf(match.teamB)];
   const path = `/stages/${stage}/matches/${match.key}`;
   const { report, mySide, result, veto, canJudge } = match;
@@ -179,7 +182,7 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
   const { involved } = match;
   const rivalReady = mySide && match.status === 'ready' && !veto?.next && (mySide === 'A' ? match.room.readyB && !match.room.readyA : match.room.readyA && !match.room.readyB);
   const className = myMove || rivalReady || (canJudge && match.room.call) || (report && (canJudge ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
-  const hasBody = result !== null || played !== null || match.room.streamUrl !== null || (playable && involved) || (veto !== null && veto.steps.length > 0) || (playable && mySide) || (canJudge && match.status !== 'bye');
+  const hasBody = result !== null || played !== null || match.room.streamUrl !== null || (playable && involved) || (veto !== null && veto.steps.length > 0) || (playable && mySide) || match.hasStats || (canJudge && match.status !== 'bye');
   if (!hasBody) return <div className={className}>{head}</div>;
 
   const wide = playable && (involved || canJudge);
@@ -195,6 +198,7 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
         <MatchCall {...room} />
         {result && <Maps result={result} names={names} />}
         {!result && played && <Maps result={played} names={names} />}
+        {match.hasStats && <MatchStats match={match} path={`/tournaments/${slug}${path}/stats`} names={names} />}
         {veto?.next && vetoPanel}
         <div className="split">
           <div className="main">
