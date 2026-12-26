@@ -179,6 +179,9 @@ z nim rozjechać. Każda operacja zwraca nowy stan albo rzuca `EngineError` z ko
 
 - **Single Elimination:** 4-16 drużyn, wolne losy dla najwyżej rozstawionych,
   opcjonalny mecz o trzecie miejsce.
+- **Double Elimination:** 4-16 drużyn, drabinka wygranych (`r1m1`), przegranych (`l1m1`) i `final`.
+  Wielki finał to jeden mecz bez przewagi. Przegrani drugiej rundy spadają do przeciwnej części,
+  żeby nie trafić od razu na znanego rywala. Mecz, na który przez wolne losy nikt nie trafi, nie istnieje.
 - **Swiss:** 16 drużyn (do 3 wygranych lub porażek) albo 8 (do 2).
   `proposeSwissRound` proponuje pary, `publishSwissRound` je zatwierdza.
 - **Grupy:** 1-5 grup po co najmniej 3 drużyny, każdy z każdym, podział wężykiem z rozstawienia.

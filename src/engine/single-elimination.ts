@@ -1,5 +1,5 @@
 import {
-  applyAction, assertTeams, changeWithdrawal, EngineError, resolveMatch,
+  applyAction, assertRecordedTeams, assertTeams, changeWithdrawal, EngineError, resolveMatch,
 } from './match.ts';
 import type { BestOf, Match, MatchAction, StageFacts, TeamId } from './match.ts';
 
@@ -92,17 +92,8 @@ export function singleEliminationMatches(state: SingleEliminationState): Match[]
   return all;
 }
 
-/** Rozpoczęty mecz musi zachować swoje drużyny; inaczej zmianę trzeba odrzucić. */
 function checked(next: SingleEliminationState): SingleEliminationState {
-  const conflicts = singleEliminationMatches(next)
-    .filter((match) => {
-      const record = next.records[match.id];
-      return record && (record.teamA !== match.teamA || record.teamB !== match.teamB);
-    })
-    .map((match) => match.id);
-  if (conflicts.length > 0) {
-    throw new EngineError('DEPENDENT_STARTED', 'Reset the dependent matches first', conflicts);
-  }
+  assertRecordedTeams(next, singleEliminationMatches(next));
   return next;
 }
 

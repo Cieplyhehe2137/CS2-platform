@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import type { Request } from 'express';
-import { createPlayoffs, publishSwissRound, winningSide } from '../engine/index.ts';
+import { createPlayoffs, isBracket, publishSwissRound, winningSide } from '../engine/index.ts';
 import type { MapScore, MatchResult, Pairing, Side } from '../engine/index.ts';
 import { isPossibleScore, MAPS } from '../shared/cs2.ts';
 import type { HistoryEntry } from '../shared/play.ts';
 import { assertNotBanned } from './admin.ts';
 import type { AuditDetails } from './audit.ts';
-import { allowsTeamCount } from '../shared/tournament.ts';
+import { allowsTeamCount, isBracketConfig } from '../shared/tournament.ts';
 import type { Veto, VetoMove } from '../shared/veto.ts';
 import { DELETED_NICK } from './account.ts';
 import { currentUser } from './auth.ts';
@@ -104,7 +104,7 @@ export function playRouter(db: Db): Router {
     res.json(await play(req, 'owner', async (tx, tournament, user) => {
       const stages = await loadStages(tx, tournament.id);
       const [qualifier, playoffs] = stages;
-      if (!qualifier?.state || qualifier.state.format === 'single_elimination' || playoffs?.config.format !== 'single_elimination' || playoffs.state) {
+      if (!qualifier?.state || isBracket(qualifier.state) || !playoffs || !isBracketConfig(playoffs.config) || playoffs.state) {
         throw new HttpError(409, 'NO_PLAYOFFS', 'Nie ma teraz playoffów do rozpoczęcia.');
       }
       const state = createPlayoffs(qualifier.state, { ...playoffs.config, teams: order.map(String) });

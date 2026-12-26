@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { BestOf } from '../../src/engine/match.ts';
 import { ACTIVE_DUTY, MAPS } from '../../src/shared/cs2.ts';
-import { allowedTeamCounts } from '../../src/shared/tournament.ts';
+import { allowedTeamCounts, isBracketConfig } from '../../src/shared/tournament.ts';
 import type { StageConfig, Tournament, TournamentSettings } from '../../src/shared/tournament.ts';
 import { POOL_SIZE } from '../../src/shared/veto.ts';
 import { api, messageOf } from './api.ts';
@@ -10,6 +10,7 @@ import { toLocalInput } from './format.ts';
 
 const DAY = 86_400_000;
 type Format = 'swiss' | 'groups' | 'bracket';
+type Elimination = 'single' | 'double';
 const GROUPS = [1, 2, 3, 4, 5];
 const ADVANCE = [1, 2, 3, 4, 5, 6, 7, 8];
 
@@ -25,7 +26,7 @@ export function TournamentForm({ tournament, onSaved }: {
 }) {
   const savedSwiss = tournament?.stages.find((stage) => stage.format === 'swiss');
   const savedGroups = tournament?.stages.find((stage) => stage.format === 'groups');
-  const savedBracket = tournament?.stages.find((stage) => stage.format === 'single_elimination');
+  const savedBracket = tournament?.stages.find(isBracketConfig);
   const [name, setName] = useState(tournament?.name ?? '');
   const [rules, setRules] = useState(tournament?.rules ?? '');
   const [maxTeams, setMaxTeams] = useState(tournament?.maxTeams ?? 16);
@@ -33,6 +34,7 @@ export function TournamentForm({ tournament, onSaved }: {
   const [startsAt, setStartsAt] = useState(tournament ? toLocalInput(new Date(tournament.startsAt)) : eveningIn(8));
   const [first, setFirst] = useState<Format>(savedGroups ? 'groups' : tournament && !savedSwiss ? 'bracket' : 'swiss');
   const [hasPlayoffs, setHasPlayoffs] = useState(tournament ? !!savedBracket : true);
+  const [elimination, setElimination] = useState<Elimination>(savedBracket?.format === 'double_elimination' ? 'double' : 'single');
   const [groups, setGroups] = useState(savedGroups?.groups ?? 4);
   const [advance, setAdvance] = useState(tournament && !savedBracket ? 2 : savedGroups?.advance ?? 2);
   const [groupBo, setGroupBo] = useState<BestOf>(savedGroups?.bestOf ?? 1);
@@ -40,14 +42,16 @@ export function TournamentForm({ tournament, onSaved }: {
   const [decidingBo, setDecidingBo] = useState<BestOf>(savedSwiss?.decidingBestOf ?? 3);
   const [bracketBo, setBracketBo] = useState<BestOf>(savedBracket?.bestOf ?? 3);
   const [finalBo, setFinalBo] = useState<BestOf>(savedBracket?.finalBestOf ?? 3);
-  const [thirdPlace, setThirdPlace] = useState(savedBracket?.thirdPlace ?? false);
+  const [thirdPlace, setThirdPlace] = useState(savedBracket?.format === 'single_elimination' && savedBracket.thirdPlace);
   const [hasVeto, setHasVeto] = useState(tournament ? tournament.mapPool !== null : true);
   const [pool, setPool] = useState(tournament?.mapPool ?? ACTIVE_DUTY);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const hasBracket = first === 'bracket' || hasPlayoffs;
-  const bracket: StageConfig = { format: 'single_elimination', bestOf: bracketBo, finalBestOf: finalBo, thirdPlace };
+  const bracket: StageConfig = elimination === 'double'
+    ? { format: 'double_elimination', bestOf: bracketBo, finalBestOf: finalBo }
+    : { format: 'single_elimination', bestOf: bracketBo, finalBestOf: finalBo, thirdPlace };
   const groupStage = (count: number, advancing: number): StageConfig[] => [
     { format: 'groups', bestOf: groupBo, groups: count, advance: hasPlayoffs ? advancing : 1 }, ...(hasPlayoffs ? [bracket] : []),
   ];
@@ -99,17 +103,28 @@ export function TournamentForm({ tournament, onSaved }: {
       <div className="grid">
         <label>
           Format
-          <select value={first} onChange={(e) => setFirst(e.target.value as Format)}>
+          <select value={first === 'bracket' ? elimination : first} onChange={(e) => {
+            const value = e.target.value as Exclude<Format, 'bracket'> | Elimination;
+            const isElimination = value === 'single' || value === 'double';
+            setFirst(isElimination ? 'bracket' : value);
+            if (isElimination) setElimination(value);
+          }}>
             <option value="swiss">Swiss</option>
             <option value="groups">Grupy, każdy z każdym</option>
-            <option value="bracket">Single Elimination</option>
+            <option value="single">Single Elimination</option>
+            <option value="double">Double Elimination</option>
           </select>
         </label>
         {first !== 'bracket' && (
           <label>
             Po pierwszej fazie
-            <select value={hasPlayoffs ? 'playoffs' : 'end'} onChange={(e) => setHasPlayoffs(e.target.value === 'playoffs')}>
-              <option value="playoffs">Playoffy</option>
+            <select value={hasPlayoffs ? elimination : 'end'} onChange={(e) => {
+              const value = e.target.value as Elimination | 'end';
+              setHasPlayoffs(value !== 'end');
+              if (value !== 'end') setElimination(value);
+            }}>
+              <option value="single">Playoffy, Single Elimination</option>
+              <option value="double">Playoffy, Double Elimination</option>
               <option value="end">Koniec turnieju</option>
             </select>
           </label>
@@ -140,7 +155,7 @@ export function TournamentForm({ tournament, onSaved }: {
         {first === 'swiss' && boSelect('Mecze Swiss', swissBo, setSwissBo)}
         {first === 'swiss' && boSelect('Swiss: o awans i odpadnięcie', decidingBo, setDecidingBo)}
         {hasBracket && boSelect(first === 'bracket' ? 'Mecze' : 'Mecze playoff', bracketBo, setBracketBo)}
-        {hasBracket && boSelect('Finał', finalBo, setFinalBo, true)}
+        {hasBracket && boSelect(elimination === 'double' ? 'Wielki finał' : 'Finał', finalBo, setFinalBo, true)}
         <label>
           Koniec zapisów
           <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} required />
@@ -150,7 +165,7 @@ export function TournamentForm({ tournament, onSaved }: {
           <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} required />
         </label>
       </div>
-      {hasBracket && (
+      {hasBracket && elimination === 'single' && (
         <label className="check">
           <input type="checkbox" checked={thirdPlace} onChange={(e) => setThirdPlace(e.target.checked)} />
           Mecz o 3. miejsce

@@ -356,6 +356,8 @@ button.match[aria-pressed="true"] { border-color: var(--accent); }
 .round:not(:last-child) .slot:nth-child(odd)::after { top: 50%; bottom: -1px; border-top: 2px solid var(--accent-line); border-top-right-radius: 8px; }
 .round:not(:last-child) .slot:nth-child(even)::after { top: -1px; bottom: 50%; border-bottom: 2px solid var(--accent-line); border-bottom-right-radius: 8px; }
 .round:not(:first-child) .slot::before { content: ''; position: absolute; right: 100%; top: 50%; width: 20px; border-top: 2px solid var(--accent-line); }
+.round.straight:not(:last-child) .slot:nth-child(n)::after { top: 50%; bottom: auto; border-right: 0; border-bottom: 0; border-top: 2px solid var(--accent-line); border-radius: 0; }
+.round .slot.void::after, .round .slot.bye::before { display: none; }
 .third, .picked { max-width: 350px; }
 
 /* Tabela */

@@ -107,7 +107,7 @@ export function matchAccess(db: Db) {
   }
   const matchLabel = (key: string) =>
     key.replace(/^g(\d+)/, (_, group) => `${groupName(Number(group))}, `)
-      .replace(/r(\d+)m(\d+)$/, 'runda $1, mecz $2').replace('third', 'mecz o 3. miejsce');
+      .replace(/^l/, 'drabinka przegranych, r').replace(/r(\d+)m(\d+)$/, 'runda $1, mecz $2').replace('final', 'wielki finał').replace('third', 'mecz o 3. miejsce');
 
   const onMatch = (req: Request, access: 'judge' | 'anyone', work: (context: MatchContext) => Promise<void>) =>
     play(req, 'anyone', async (tx, tournament, user) => {

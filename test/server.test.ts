@@ -839,6 +839,50 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.equal((await call('', 'GET', path)).status, 200);
   });
 
+  test('Double Elimination: spadek, blokada korekty, trzecie miejsce i playoffy po grupach', async () => {
+    const stage = { format: 'double_elimination' as const, bestOf: 1 as const, finalBestOf: 5 as const };
+    const { own, state, match } = await running(4, settings({ maxTeams: 4, stages: [stage] }));
+    assert.deepEqual((await state()).stages, [stage]);
+    const result = (key: string, side: 'A' | 'B') => own('PUT', `/stages/1/matches/${key}/result`, maps(side));
+    for (const key of ['r1m1', 'r1m2']) await result(key, 'A');
+    const { teamB: dropped } = await match('r1m1');
+    assert.deepEqual([(await match('l1m1')).teamA, (await match('l1m1')).bracket, (await match('r1m1')).bracket], [dropped, 'lower', 'upper']);
+    await result('l1m1', 'A');
+    const blocked = await result('r1m1', 'B');
+    assert.equal(blocked.body.error.code, 'DEPENDENT_STARTED');
+    assert.match(blocked.body.error.message, /: drabinka przegranych, runda 1, mecz 1\.$/);
+    await result('r2m1', 'A');
+    await result('l2m1', 'B');
+    assert.equal((await state()).status, 'running');
+    assert.equal((await match('final')).bestOf, 5);
+    const end = await own('PUT', '/stages/1/matches/final/result', { walkover: 'B' });
+    assert.equal(end.body.status, 'finished');
+    assert.equal((await match('final')).winner, dropped);
+    assert.match((await result('l1m1', 'B')).body.error.message, /drabinka przegranych, runda 2, mecz 1, wielki finał/);
+
+    const owner = await organizer('drugi');
+    const create = (stages: object[]) => call<Tournament>(owner.cookie, 'POST', '/tournaments', { ...settings(), stages });
+    const groups = { format: 'groups', bestOf: 1, groups: 2, advance: 2 };
+    assert.deepEqual((await create([groups, stage])).body.stages, [groups, stage]);
+    for (const bad of [[stage, stage], [stage, groups], [{ ...stage, bestOf: 5 }]]) assert.equal((await create(bad)).status, 400);
+  });
+
+  test('playoffy Double Elimination po Swiss', async () => {
+    const { own, state } = await running(8, settings({
+      stages: [{ format: 'swiss', bestOf: 1, decidingBestOf: 1 }, { format: 'double_elimination', bestOf: 1, finalBestOf: 1 }],
+    }));
+    for (let step = 0; (await state()).status !== 'finished'; step++) {
+      assert.ok(step < 20, 'turniej się nie kończy');
+      const { proposal, playoffSeeds, play } = await state();
+      if (proposal) await own('POST', '/rounds', { pairs: proposal.pairs });
+      if (playoffSeeds) await own('POST', '/playoffs', { registrationIds: playoffSeeds });
+      for (const { position, matches } of play) {
+        for (const { key, status } of matches) if (status === 'ready') await own('PUT', `/stages/${position}/matches/${key}/result`, maps('A'));
+      }
+    }
+    assert.deepEqual([(await state()).play[1]!.format, (await state()).play[1]!.matches.length], ['double_elimination', 6]);
+  });
+
   const groupStage = (groups: number, advance: number, playoffs = true, maxTeams = 8) => settings({
     maxTeams,
     stages: [{ format: 'groups', bestOf: 1, groups, advance }, ...(playoffs ? bracket(maxTeams).stages : [])],

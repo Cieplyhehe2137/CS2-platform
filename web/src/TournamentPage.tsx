@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Link, Navigate, NavLink, useNavigate, useParams } from 'react-router-dom';
+import { isBracketConfig } from '../../src/shared/tournament.ts';
 import type { Tournament } from '../../src/shared/tournament.ts';
 import { BracketTab } from './BracketTab.tsx';
 import { formatDate, statusLabel } from './format.ts';
@@ -72,7 +73,7 @@ export function TournamentPage() {
   const waiting = tournament.canJudge ? decisions(tournament) : 0;
   const tabs = [
     { id: '', name: 'Przegląd', show: true, view: <OverviewTab {...props} /> },
-    { id: 'drabinka', name: 'Drabinka', show: has('single_elimination'), view: <BracketTab {...props} /> },
+    { id: 'drabinka', name: 'Drabinka', show: started && tournament.stages.some(isBracketConfig), view: <BracketTab {...props} /> },
     {
       id: 'grupy', show: has('groups'), view: <GroupsTab {...props} />,
       name: tournament.stages.some((stage) => stage.format === 'groups' && stage.groups === 1) ? 'Tabela' : 'Grupy',

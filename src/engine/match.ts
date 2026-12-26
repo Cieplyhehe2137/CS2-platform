@@ -167,6 +167,17 @@ export function applyAction(
   };
 }
 
+/** Rozpoczęty mecz musi zachować swoje drużyny; inaczej zmianę trzeba odrzucić. */
+export function assertRecordedTeams({ records }: StageFacts, matches: readonly Match[]): void {
+  const conflicts = matches.filter(({ id, teamA, teamB }) => {
+    const record = records[id];
+    return record && (record.teamA !== teamA || record.teamB !== teamB);
+  });
+  if (conflicts.length > 0) {
+    throw new EngineError('DEPENDENT_STARTED', 'Reset the dependent matches first', conflicts.map((match) => match.id));
+  }
+}
+
 export function changeWithdrawal(
   facts: StageFacts,
   teams: readonly TeamId[],

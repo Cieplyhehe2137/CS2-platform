@@ -1,12 +1,13 @@
 import type { PoolConnection } from 'mysql2/promise';
 import {
-  createGroups, createSingleElimination, createSwiss, groupMatches, groupStandings, isQualifierFinished,
-  playoffsMatchQualifier, proposeSwissRound, qualifiedTeams, setGroupsWithdrawal, setSingleEliminationWithdrawal,
-  setSwissWithdrawal, singleEliminationMatches, singleEliminationPodium, swissMatches, swissStandings,
-  updateGroups, updateSingleElimination, updateSwiss,
+  bracketPodium, createDoubleElimination, createGroups, createSingleElimination, createSwiss, doubleEliminationMatches, groupMatches, groupStandings,
+  isBracket, isQualifierFinished,
+  playoffsMatchQualifier, proposeSwissRound, qualifiedTeams, setDoubleEliminationWithdrawal,
+  setGroupsWithdrawal, setSingleEliminationWithdrawal, setSwissWithdrawal, singleEliminationMatches, swissMatches, swissStandings,
+  updateDoubleElimination, updateGroups, updateSingleElimination, updateSwiss,
 } from '../engine/index.ts';
 import type {
-  GroupMatch, Match, MatchAction, MatchResult, QualifierState, Side, SingleEliminationState,
+  BracketMatch, BracketState, GroupMatch, Match, MatchAction, MatchResult, QualifierState, Side,
 } from '../engine/index.ts';
 import type { ReportView, StageView, StandingView } from '../shared/play.ts';
 import type { StageConfig, Tournament } from '../shared/tournament.ts';
@@ -20,7 +21,7 @@ import { HttpError } from './http.ts';
 import { isShown, loadStatsRows } from './player-stats.ts';
 
 /** W stanie silnika drużyna to id zgłoszenia zapisane jako tekst. */
-export type StageState = QualifierState | SingleEliminationState;
+export type StageState = QualifierState | BracketState;
 
 export interface Stage {
   id: number;
@@ -53,14 +54,16 @@ export function createStage(config: StageConfig, teams: string[]): StageState {
     case 'swiss': return createSwiss({ ...config, teams });
     case 'groups': return createGroups({ ...config, teams });
     case 'single_elimination': return createSingleElimination({ ...config, teams });
+    case 'double_elimination': return createDoubleElimination({ ...config, teams });
   }
 }
 
-export function matchesOf(state: StageState): (Match & Partial<Pick<GroupMatch, 'group'>>)[] {
+export function matchesOf(state: StageState): (Match & Partial<Pick<GroupMatch, 'group'> & Pick<BracketMatch, 'bracket'>>)[] {
   switch (state.format) {
     case 'swiss': return swissMatches(state);
     case 'groups': return groupMatches(state);
     case 'single_elimination': return singleEliminationMatches(state);
+    case 'double_elimination': return doubleEliminationMatches(state);
   }
 }
 
@@ -69,6 +72,7 @@ export function updateState(state: StageState, key: string, action: MatchAction)
     case 'swiss': return updateSwiss(state, key, action);
     case 'groups': return updateGroups(state, key, action);
     case 'single_elimination': return updateSingleElimination(state, key, action);
+    case 'double_elimination': return updateDoubleElimination(state, key, action);
   }
 }
 
@@ -77,11 +81,12 @@ export function withdrawIn(state: StageState, team: string, out: boolean): Stage
     case 'swiss': return setSwissWithdrawal(state, team, out);
     case 'groups': return setGroupsWithdrawal(state, team, out);
     case 'single_elimination': return setSingleEliminationWithdrawal(state, team, out);
+    case 'double_elimination': return setDoubleEliminationWithdrawal(state, team, out);
   }
 }
 
 const isFinished = (state: StageState) =>
-  state.format === 'single_elimination' ? singleEliminationPodium(state).finished : isQualifierFinished(state);
+  isBracket(state) ? bracketPodium(state).finished : isQualifierFinished(state);
 
 function standingsOf(state: StageState): StandingView[] {
   if (state.format === 'swiss') {
@@ -97,7 +102,7 @@ function standingsOf(state: StageState): StandingView[] {
 
 /** Czy zmiana w poprzedniej fazie zmieniła kolejność awansujących, z której wzięło się rozstawienie. */
 const sameSeeds = (before: StageState, after: QualifierState) =>
-  before.format !== 'single_elimination' && isQualifierFinished(before)
+  !isBracket(before) && isQualifierFinished(before)
   && qualifiedTeams(before).join() === qualifiedTeams(after).join();
 
 export async function openReports(db: Queryable, stageId: number): Promise<OpenReport[]> {
@@ -176,7 +181,7 @@ export async function saveState(
 ): Promise<void> {
   const next = stages.map((stage) => (stage.id === changed.id ? { ...stage, state } : stage));
   const [first, second] = next;
-  if (first?.state && first.state.format !== 'single_elimination' && second?.state?.format === 'single_elimination') {
+  if (first?.state && !isBracket(first.state) && second?.state && isBracket(second.state)) {
     const started = Object.keys(second.state.records).length > 0;
     const matching = playoffsMatchQualifier(first.state, second.state);
     if (started && !matching) {
@@ -286,6 +291,7 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
           round: match.round,
           position: match.position,
           group: match.group ?? null,
+          bracket: match.bracket ?? null,
           bestOf: match.bestOf,
           teamA: id(match.teamA),
           teamB: id(match.teamB),
@@ -314,7 +320,7 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
       }),
     });
 
-    if (viewer.canManage && state.format !== 'single_elimination') {
+    if (viewer.canManage && !isBracket(state)) {
       if (!isQualifierFinished(state)) {
         if (state.format === 'swiss' && matches.every((match) => match.status === 'finished')) {
           const { pairs, rematches } = proposeSwissRound(state);
