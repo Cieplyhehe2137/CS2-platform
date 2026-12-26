@@ -11,22 +11,31 @@ interface Props {
   change: Change;
 }
 
-/** Organizacja meczu: transmisja, serwer, gotowość i wezwanie sędziego. */
+const isOpen = ({ status }: MatchView) => status === 'ready' || status === 'live';
+
+export function MatchCall({ match: { room: { call }, mySide, canJudge }, path, names, busy, change }: Props) {
+  if (!call) return null;
+  return (
+    <div className="notice">
+      <span><strong>Sędzia wezwany przez {names[call.side === 'A' ? 0 : 1]}:</strong> <span className="rules">{call.note}</span></span>
+      {(canJudge || call.side === mySide) && (
+        <span><button className="quiet" disabled={busy} onClick={() => change('DELETE', `${path}/call`)}>{canJudge ? 'Załatwione' : 'Odwołaj wezwanie'}</button></span>
+      )}
+    </div>
+  );
+}
+
+/** Gotowość, serwer i transmisja. */
 export function MatchRoom({ match, path, names, busy, change }: Props) {
   const { room, mySide, canJudge, involved } = match;
-  const open = match.status === 'ready' || match.status === 'live';
-  const canGetReady = match.status === 'ready' && !match.veto?.next;
   const mineReady = mySide === 'A' ? room.readyA : room.readyB;
-
   return (
     <>
-      {room.streamUrl && <StreamLink url={room.streamUrl} />}
-      {room.server && <Server {...room.server} />}
-      {open && !room.server && involved && !canJudge && <p className="muted">Adres serwera pojawi się tutaj, gdy poda go organizator albo sędzia.</p>}
-      {canGetReady && (involved || canJudge) && (
-        <div className="map-row" aria-live="polite">
-          <span>{names[0]}: <strong>{room.readyA ? 'gotowi' : 'czekamy'}</strong></span>
-          <span>{names[1]}: <strong>{room.readyB ? 'gotowi' : 'czekamy'}</strong></span>
+      {match.status === 'ready' && !match.veto?.next && (involved || canJudge) && (
+        <div className="ready" aria-live="polite">
+          {([room.readyA, room.readyB] as const).map((ready, index) => (
+            <span key={index}>{names[index]} <span className={ready ? 'chip ok' : 'chip'}>{ready ? 'Gotowi' : 'Czekamy'}</span></span>
+          ))}
           {mySide && (
             <button className={mineReady ? 'quiet' : ''} disabled={busy} onClick={() => change('PUT', `${path}/ready`, { ready: !mineReady })}>
               {mineReady ? 'Jeszcze nie jesteśmy gotowi' : 'Jesteśmy gotowi'}
@@ -34,18 +43,20 @@ export function MatchRoom({ match, path, names, busy, change }: Props) {
           )}
         </div>
       )}
-      {room.call && (
-        <div className="notice">
-          <span><strong>Sędzia wezwany przez {names[room.call.side === 'A' ? 0 : 1]}:</strong> <span className="rules">{room.call.note}</span></span>
-          {(canJudge || room.call.side === mySide) && (
-            <span><button className="quiet" disabled={busy} onClick={() => change('DELETE', `${path}/call`)}>{canJudge ? 'Załatwione' : 'Odwołaj wezwanie'}</button></span>
-          )}
-        </div>
-      )}
-      {open && mySide && !room.call && !canJudge && <CallForm path={path} busy={busy} change={change} />}
-      {open && canJudge && <RoomForm key={JSON.stringify([room.server, room.streamUrl])} match={match} path={path} busy={busy} change={change} />}
+      {room.server && <Server {...room.server} />}
+      {isOpen(match) && !match.report && !room.server && involved && !canJudge && <p className="muted">Adres serwera pojawi się tutaj, gdy poda go organizator albo sędzia.</p>}
+      {room.streamUrl && <StreamLink url={room.streamUrl} />}
     </>
   );
+}
+
+/** Rzeczy potrzebne rzadziej: wezwanie sędziego albo ustawienia serwera. */
+export function MatchTools({ match, path, busy, change }: Props) {
+  if (!isOpen(match)) return null;
+  if (match.canJudge) {
+    return <RoomForm key={JSON.stringify([match.room.server, match.room.streamUrl])} match={match} path={path} busy={busy} change={change} />;
+  }
+  return match.mySide && !match.room.call ? <CallForm path={path} busy={busy} change={change} /> : null;
 }
 
 export function StreamLink({ url }: { url: string }) {
