@@ -19,7 +19,7 @@ main { padding-block: 32px 64px; }
 h1 { font-size: 1.75rem; line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
 h2 { font-size: 1.125rem; margin: 32px 0 8px; }
 a { color: var(--accent); }
-.brand { color: inherit; font-weight: 700; text-decoration: none; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; font-weight: 700; text-decoration: none; }
 .muted { color: var(--muted); font-weight: 400; }
 .error { color: var(--danger); }
 .row { display: flex; align-items: center; gap: 12px; min-width: 0; }

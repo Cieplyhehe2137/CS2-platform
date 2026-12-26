@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Ścięty narożnik i cyfry jak na tablicy wyników. -->
+  <path fill="#f0b43c" d="M5 0h20l7 7v20a5 5 0 0 1-5 5H5a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5z"/>
+  <path fill="none" stroke="#1b1405" stroke-width="3.5" d="M6 9.75h4.75V25M15 9.75h9.25v13.5H15M17.5 16.5h6.75"/>
+</svg>
