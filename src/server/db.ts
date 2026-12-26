@@ -15,6 +15,10 @@ export async function rows<T>(db: Queryable, sql: string, params: Param[] = []):
   return result as T[];
 }
 
+/** Kolumna JSON: MySQL oddaje gotowy obiekt, a MariaDB tekst. */
+export const fromJson = <T>(value: T | string): T =>
+  typeof value === 'string' ? JSON.parse(value) as T : value;
+
 const ATTEMPTS = 5;
 
 const hasCode = (error: unknown, code: string): boolean =>

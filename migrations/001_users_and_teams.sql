@@ -5,7 +5,7 @@ CREATE TABLE users (
   avatar VARCHAR(255) NULL,
   is_organizer BOOLEAN NOT NULL DEFAULT FALSE,
   created_at DATETIME NOT NULL DEFAULT (UTC_TIMESTAMP())
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 CREATE TABLE sessions (
   -- SHA-256 tokenu z ciasteczka; sam token nigdy nie trafia do bazy.
@@ -14,7 +14,7 @@ CREATE TABLE sessions (
   expires_at DATETIME NOT NULL,
   KEY sessions_expires (expires_at),
   CONSTRAINT sessions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 CREATE TABLE teams (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -24,7 +24,7 @@ CREATE TABLE teams (
   invite_token CHAR(22) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
   created_at DATETIME NOT NULL DEFAULT (UTC_TIMESTAMP()),
   CONSTRAINT teams_captain FOREIGN KEY (captain_id) REFERENCES users (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 CREATE TABLE team_members (
   team_id INT UNSIGNED NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE team_members (
   PRIMARY KEY (team_id, user_id),
   CONSTRAINT team_members_team FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE CASCADE,
   CONSTRAINT team_members_user FOREIGN KEY (user_id) REFERENCES users (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 -- Osobno, żeby zwykłe odczyty drużyn nie ciągnęły obrazków.
 CREATE TABLE team_logos (
@@ -43,4 +43,4 @@ CREATE TABLE team_logos (
   version CHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   data MEDIUMBLOB NOT NULL,
   CONSTRAINT team_logos_team FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
