@@ -8,7 +8,7 @@ CREATE TABLE match_schedule (
   scheduled_at DATETIME NOT NULL,
   PRIMARY KEY (stage_id, match_key),
   CONSTRAINT match_schedule_stage FOREIGN KEY (stage_id) REFERENCES stages (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 CREATE TABLE result_reports (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -25,7 +25,7 @@ CREATE TABLE result_reports (
   KEY result_reports_match (stage_id, match_key),
   CONSTRAINT result_reports_stage FOREIGN KEY (stage_id) REFERENCES stages (id) ON DELETE CASCADE,
   CONSTRAINT result_reports_user FOREIGN KEY (reported_by) REFERENCES users (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 CREATE TABLE audit_log (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -36,4 +36,4 @@ CREATE TABLE audit_log (
   created_at DATETIME NOT NULL DEFAULT (UTC_TIMESTAMP()),
   CONSTRAINT audit_log_tournament FOREIGN KEY (tournament_id) REFERENCES tournaments (id) ON DELETE CASCADE,
   CONSTRAINT audit_log_actor FOREIGN KEY (actor_id) REFERENCES users (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;

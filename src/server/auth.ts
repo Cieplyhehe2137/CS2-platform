@@ -59,11 +59,10 @@ export function authRouter(db: Db, config: Config, fetchFn: typeof fetch): Route
   async function logIn(res: Response, steamId: string, profile: SteamProfile | null) {
     // Bez profilu zostaje dotychczasowy nick, a nowe konto dostaje zastępczy.
     await run(db, `
-      INSERT INTO users (steam_id, nick, avatar) VALUES (?, ?, ?) AS fresh
-      ON DUPLICATE KEY UPDATE
-        nick = IF(?, fresh.nick, users.nick), avatar = IF(?, fresh.avatar, users.avatar)`,
+      INSERT INTO users (steam_id, nick, avatar) VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE nick = IF(?, ?, nick), avatar = IF(?, ?, avatar)`,
     [steamId, profile?.nick ?? `Gracz ${steamId.slice(-5)}`, profile?.avatar ?? null,
-      profile !== null, profile !== null]);
+      profile !== null, profile?.nick ?? null, profile !== null, profile?.avatar ?? null]);
     const token = randomBytes(32).toString('base64url');
     await run(db, 'DELETE FROM sessions WHERE expires_at <= UTC_TIMESTAMP()');
     await run(db, `

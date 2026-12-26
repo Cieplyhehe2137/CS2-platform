@@ -941,4 +941,14 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.equal(await code(call('', 'GET', `/invites/${inviteToken}`)), '404 INVITE_NOT_FOUND');
     assert.equal((await call(owner.cookie, 'GET', `${path}/history`)).status, 200);
   });
+
+  test('przyjęte drużyny dostają kolejne numery rozstawienia', async () => {
+    const { owner, path } = await published();
+    for (const name of ['Alfa', 'Beta', 'Gama']) {
+      const team = await squad(name);
+      const id = idOf((await register(path, team)).body, team);
+      await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
+    }
+    assert.deepEqual(await rows(db, 'SELECT seed FROM registrations ORDER BY id'), [{ seed: 1 }, { seed: 2 }, { seed: 3 }]);
+  });
 });

@@ -23,14 +23,14 @@ export async function deleteAccount(db: Db, userId: number): Promise<void> {
         `Prowadzisz turniej ${active.name}. Najpierw go dokończ albo usuń przed startem.`);
     }
     await rows(tx, `
-      SELECT t.id FROM tournaments t JOIN registrations r ON r.tournament_id = t.id
-      JOIN team_members m ON m.team_id = r.team_id
-      WHERE m.user_id = ? AND t.status = 'published' ORDER BY t.id FOR UPDATE OF t`, [userId]);
+      SELECT id FROM tournaments WHERE status = 'published' AND id IN (
+        SELECT r.tournament_id FROM registrations r JOIN team_members m ON m.team_id = r.team_id
+        WHERE m.user_id = ?) ORDER BY id FOR UPDATE`, [userId]);
     const teams = await rows<{ id: number; name: string }>(tx,
       'SELECT id, name FROM teams WHERE captain_id = ? ORDER BY id FOR UPDATE', [userId]);
     for (const { id, name } of teams) {
       const [other] = await rows(tx,
-        'SELECT user_id FROM team_members WHERE team_id = ? AND user_id <> ? LIMIT 1 FOR SHARE', [id, userId]);
+        'SELECT user_id FROM team_members WHERE team_id = ? AND user_id <> ? LIMIT 1 LOCK IN SHARE MODE', [id, userId]);
       if (other) {
         throw conflict('CAPTAIN_OF_TEAM',
           `Jesteś kapitanem drużyny ${name}. Najpierw przekaż komuś opaskę albo usuń drużynę.`);
@@ -60,7 +60,7 @@ export async function deleteAccount(db: Db, userId: number): Promise<void> {
     await run(tx, `
       UPDATE result_reports p JOIN stages s ON s.id = p.stage_id
       JOIN audit_log a ON a.tournament_id = s.tournament_id AND a.actor_id = ? AND a.action = 'dispute'
-        AND JSON_UNQUOTE(JSON_EXTRACT(a.details, '$.note')) COLLATE utf8mb4_0900_ai_ci = p.note
+        AND JSON_UNQUOTE(JSON_EXTRACT(a.details, '$.note')) COLLATE utf8mb4_bin = p.note
       SET p.note = ?`, [userId, NOTE]);
     await run(tx, `
       UPDATE audit_log SET details = JSON_REPLACE(details, '$.note', ?)

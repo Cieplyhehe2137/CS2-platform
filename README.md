@@ -4,13 +4,13 @@ Gotowe: silnik drabinek, logowanie przez Steam, drużyny, zapisy, mecze, wyniki 
 Da się przeprowadzić cały turniej i pokazać go na publicznej stronie.
 
 - `src/engine` - silnik: czyste funkcje bez bazy, sieci i wiedzy o CS2
-- `src/server` - API (Express, MySQL 8), `migrations` - schemat bazy
+- `src/server` - API (Express, MySQL 8 lub MariaDB 10.11), `migrations` - schemat bazy
 - `src/shared` - typy wspólne dla API i strony
 - `web` - strona (React, Vite)
 
 ## Uruchomienie lokalne
 
-Wymaga Node 24 i MySQL 8.0. Lokalna baza leży poza repo i działa tylko, gdy ją włączysz:
+Wymaga Node 24 oraz MySQL 8.0 albo MariaDB 10.11. Lokalna baza leży poza repo i działa tylko, gdy ją włączysz:
 
 ```
 C:/Users/lukas/source/mysql-dev/mysql-8.0.44-winx64/bin/mysqld.exe --defaults-file=C:/Users/lukas/source/mysql-dev/my.ini --console
@@ -31,6 +31,14 @@ Dwie ostatnie komendy działają równolegle. Strona: http://localhost:5173.
 
 `npm run typecheck` sprawdza typy, a `npm test` uruchamia testy. Testy API za każdym
 razem kasują bazę z `TEST_DATABASE_URL`; bez tej zmiennej są pomijane.
+
+Kod ma działać na MySQL i MariaDB, więc po zmianie zapytań lub migracji uruchom testy na obu,
+podając inny `TEST_DATABASE_URL`. MariaDB oddaje kolumny JSON jako tekst: czytaj je przez `fromJson`.
+Lokalna MariaDB działa na porcie 3308:
+
+```
+C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariadbd.exe --defaults-file=C:/Users/lukas/source/mysql-dev/mariadb-10.11/my.ini --console
+```
 
 ## Logowanie i uprawnienia
 

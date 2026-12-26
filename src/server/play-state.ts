@@ -6,7 +6,7 @@ import {
 import type { Match, MatchResult, Side, SingleEliminationState, SwissState } from '../engine/index.ts';
 import type { ReportView, StageView } from '../shared/play.ts';
 import type { StageConfig, Tournament } from '../shared/tournament.ts';
-import { rows, run } from './db.ts';
+import { fromJson, rows, run } from './db.ts';
 import type { Queryable } from './db.ts';
 import { HttpError } from './http.ts';
 
@@ -34,7 +34,9 @@ export async function loadStages(db: Queryable, tournamentId: number): Promise<S
   const found = await rows<{ id: number; position: number; format: string; config: object; state: StageState | null }>(
     db, 'SELECT id, position, format, config, state FROM stages WHERE tournament_id = ? ORDER BY position', [tournamentId],
   );
-  return found.map(({ format, config, ...stage }) => ({ ...stage, config: { format, ...config } as StageConfig }));
+  return found.map(({ format, config, state, ...stage }) => ({
+    ...stage, config: { format, ...fromJson(config) } as StageConfig, state: fromJson(state),
+  }));
 }
 
 export const matchesOf = (state: StageState): Match[] =>
@@ -43,10 +45,11 @@ export const matchesOf = (state: StageState): Match[] =>
 const isFinished = (state: StageState) =>
   state.format === 'swiss' ? isSwissFinished(state) : singleEliminationPodium(state).finished;
 
-export function openReports(db: Queryable, stageId: number): Promise<OpenReport[]> {
-  return rows<OpenReport>(db, `
+export async function openReports(db: Queryable, stageId: number): Promise<OpenReport[]> {
+  const found = await rows<OpenReport>(db, `
     SELECT id, stage_id AS stageId, match_key AS matchKey, side, result, status, note
     FROM result_reports WHERE stage_id = ? AND status IN ('pending', 'disputed')`, [stageId]);
+  return found.map((report) => ({ ...report, result: fromJson(report.result) }));
 }
 
 /**

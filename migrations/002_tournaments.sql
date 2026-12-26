@@ -11,7 +11,7 @@ CREATE TABLE tournaments (
   starts_at DATETIME NOT NULL,
   created_at DATETIME NOT NULL DEFAULT (UTC_TIMESTAMP()),
   CONSTRAINT tournaments_owner FOREIGN KEY (owner_id) REFERENCES users (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 CREATE TABLE stages (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -21,7 +21,7 @@ CREATE TABLE stages (
   config JSON NOT NULL,
   UNIQUE KEY stages_position (tournament_id, position),
   CONSTRAINT stages_tournament FOREIGN KEY (tournament_id) REFERENCES tournaments (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 CREATE TABLE registrations (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -35,7 +35,7 @@ CREATE TABLE registrations (
   UNIQUE KEY registrations_tournament (id, tournament_id),
   CONSTRAINT registrations_tournament_fk FOREIGN KEY (tournament_id) REFERENCES tournaments (id) ON DELETE CASCADE,
   CONSTRAINT registrations_team_fk FOREIGN KEY (team_id) REFERENCES teams (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 -- Kopia składu z chwili zgłoszenia. tournament_id jest tu po to, żeby baza sama
 -- pilnowała, że gracz występuje w turnieju tylko w jednej drużynie.
@@ -49,4 +49,4 @@ CREATE TABLE registration_players (
   CONSTRAINT registration_players_registration FOREIGN KEY (registration_id, tournament_id)
     REFERENCES registrations (id, tournament_id) ON DELETE CASCADE,
   CONSTRAINT registration_players_user FOREIGN KEY (user_id) REFERENCES users (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;

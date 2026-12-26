@@ -240,10 +240,11 @@ export function tournamentsRouter(db: Db): Router {
         throw new HttpError(409, 'TOURNAMENT_FULL', `Wszystkie miejsca (${maxTeams}) są zajęte.`);
       }
       if (registration.status === 'rejected') await copyRoster(tx, id, registration.id, registration.teamId);
-      const [last] = await rows<{ seed: number }>(tx,
-        'SELECT COALESCE(MAX(seed), 0) AS seed FROM registrations WHERE tournament_id = ?', [id]);
+      // Bez COALESCE w SQL: MariaDB zwraca wtedy tekst i dodawanie skleja cyfry.
+      const [last] = await rows<{ seed: number | null }>(tx,
+        'SELECT MAX(seed) AS seed FROM registrations WHERE tournament_id = ?', [id]);
       await run(tx, "UPDATE registrations SET status = 'accepted', seed = ? WHERE id = ?",
-        [last!.seed + 1, registration.id]);
+        [(last!.seed ?? 0) + 1, registration.id]);
     }));
   });
 

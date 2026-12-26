@@ -12,7 +12,7 @@ import { allowsTeamCount } from '../shared/tournament.ts';
 import type { Tournament } from '../shared/tournament.ts';
 import { currentUser } from './auth.ts';
 import type { User } from './auth.ts';
-import { rows, run } from './db.ts';
+import { fromJson, rows, run } from './db.ts';
 import type { Db } from './db.ts';
 import { dateValue, HttpError, textField } from './http.ts';
 import { loadStages, matchesOf, openReports, saveState } from './play-state.ts';
@@ -305,7 +305,9 @@ export function playRouter(db: Db): Router {
       SELECT a.id, u.nick AS actor, a.action, a.details, a.created_at AS createdAt
       FROM audit_log a JOIN users u ON u.id = a.actor_id
       WHERE a.tournament_id = ? ORDER BY a.id DESC LIMIT 200`, [tournament.id]);
-    res.json(found.map((entry): HistoryEntry => ({ ...entry, createdAt: entry.createdAt.toISOString() })));
+    res.json(found.map((entry): HistoryEntry => ({
+      ...entry, details: fromJson(entry.details), createdAt: entry.createdAt.toISOString(),
+    })));
   });
 
   return router;
