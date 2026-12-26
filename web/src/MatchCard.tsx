@@ -5,7 +5,7 @@ import type { TeamSummary } from '../../src/shared/api.ts';
 import { MAPS } from '../../src/shared/cs2.ts';
 import type { MatchView } from '../../src/shared/play.ts';
 import { formatDate, toLocalInput } from './format.ts';
-import { MatchRoom } from './MatchRoom.tsx';
+import { MatchCall, MatchRoom, MatchTools } from './MatchRoom.tsx';
 import { Pips } from './Pips.tsx';
 import { Avatar } from './session.tsx';
 import { VetoPanel } from './VetoPanel.tsx';
@@ -146,7 +146,7 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
     <>
       <span className="meta">
         <span>{[label, `BO${match.bestOf}`].filter(Boolean).join(' · ')}</span>
-        <span className={match.status === 'live' ? 'live' : undefined}>{[match.scheduledAt && match.status !== 'finished' && match.status !== 'live' && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}</span>
+        <span className={status === 'Na żywo' ? 'live' : undefined}>{[match.scheduledAt && match.status !== 'finished' && match.status !== 'live' && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}</span>
       </span>
       {side('A', match.teamA)}
       {side('B', match.teamB)}
@@ -170,74 +170,85 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
 
   const head = <MatchHead match={match} nameOf={nameOf} label={label} />;
   const myMove = veto?.next != null && match.status === 'ready' && veto.next.team === mySide;
-  const { room, involved } = match;
-  const rivalReady = mySide && match.status === 'ready' && !veto?.next && (mySide === 'A' ? room.readyB && !room.readyA : room.readyA && !room.readyB);
-  const className = myMove || rivalReady || (canJudge && room.call) || (report && (canJudge ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
-  const hasBody = result !== null || room.streamUrl !== null || (playable && involved) || (veto !== null && veto.steps.length > 0) || (playable && mySide) || (canJudge && match.status !== 'bye');
+  const { involved } = match;
+  const rivalReady = mySide && match.status === 'ready' && !veto?.next && (mySide === 'A' ? match.room.readyB && !match.room.readyA : match.room.readyA && !match.room.readyB);
+  const className = myMove || rivalReady || (canJudge && match.room.call) || (report && (canJudge ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
+  const hasBody = result !== null || match.room.streamUrl !== null || (playable && involved) || (veto !== null && veto.steps.length > 0) || (playable && mySide) || (canJudge && match.status !== 'bye');
   if (!hasBody) return <div className={className}>{head}</div>;
 
+  const wide = playable && (involved || canJudge);
+  const canReport = mySide && playable && !veto?.next && (!report || (mine && !report.disputed)) && !canJudge;
+  const vetoPanel = veto && <VetoPanel match={match} veto={veto} path={path} names={names} canJudge={canJudge} busy={busy} change={change} />;
+  const room = { match, path, names, busy, change };
+
+  // Kolejność to pilność: wezwanie, trwające veto, potem to, co trzeba zrobić. Mapy i narzędzia stoją obok.
   return (
-    <details className={className} open={open}>
+    <details className={wide ? `${className} wide` : className} open={open}>
       <summary>{head}</summary>
       <div className="body">
+        <MatchCall {...room} />
         {result && <Maps result={result} names={names} />}
-        {veto && <VetoPanel match={match} veto={veto} path={path} names={names} canJudge={canJudge} busy={busy} change={change} />}
-        <MatchRoom match={match} path={path} names={names} busy={busy} change={change} />
-        {report && (
-          <div>
-            <p className="muted">Wynik zgłoszony przez {names[report.side === 'A' ? 0 : 1]}:</p>
-            <Maps result={report.result} names={names} />
-            {report.disputed && <p>Spór: {report.note}</p>}
-          </div>
-        )}
-        {mySide && report?.disputed && !canJudge && <p className="muted">Wynik rozstrzygnie organizator albo sędzia.</p>}
-        {mySide && report && !report.disputed && !mine && (
-          <>
-            <div className="map-row">
-              <button disabled={busy} onClick={() => change('POST', `${path}/confirm`, { reportId: report.id })}>Potwierdź wynik</button>
-              <button className="quiet danger" onClick={() => setDisputing(!disputing)}>Zgłoś spór</button>
-            </div>
-            {disputing && (
-              <form onSubmit={(e) => { e.preventDefault(); void change('POST', `${path}/dispute`, { reportId: report.id, note }); }}>
-                <label>Co się nie zgadza?<textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3} required /></label>
-                <button disabled={busy}>Zgłoś spór</button>
-              </form>
+        {veto?.next && vetoPanel}
+        <div className="split">
+          <div className="main">
+            {report && (
+              <div>
+                <p className="muted">Wynik zgłoszony przez {names[report.side === 'A' ? 0 : 1]}:</p>
+                <Maps result={report.result} names={names} />
+                {report.disputed && <p>Spór: {report.note}</p>}
+              </div>
             )}
-          </>
-        )}
-        {mySide && playable && mine && !report?.disputed && <p className="muted">Czekamy na odpowiedź rywali. Możesz jeszcze poprawić wynik.</p>}
-        {mySide && playable && !veto?.next && (!report || (mine && !report.disputed)) && !canJudge && (
-          <ResultForm key={formKey} bestOf={match.bestOf} initial={saved} fixedMaps={fixedMaps} names={names} busy={busy} label={report ? 'Popraw zgłoszenie' : 'Zgłoś wynik'}
-            onSubmit={(maps) => change('POST', `${path}/reports`, { maps })} />
-        )}
-        {canJudge && (
-          <>
-            {match.status !== 'finished' && (
+            {mySide && report?.disputed && !canJudge && <p className="muted">Wynik rozstrzygnie organizator albo sędzia.</p>}
+            {mySide && report && !report.disputed && !mine && (
+              <>
+                <div className="map-row">
+                  <button disabled={busy} onClick={() => change('POST', `${path}/confirm`, { reportId: report.id })}>Potwierdź wynik</button>
+                  <button className="quiet danger" onClick={() => setDisputing(!disputing)}>Zgłoś spór</button>
+                </div>
+                {disputing && (
+                  <form onSubmit={(e) => { e.preventDefault(); void change('POST', `${path}/dispute`, { reportId: report.id, note }); }}>
+                    <label>Co się nie zgadza?<textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3} required /></label>
+                    <button disabled={busy}>Zgłoś spór</button>
+                  </form>
+                )}
+              </>
+            )}
+            {mySide && playable && mine && !report?.disputed && <p className="muted">Czekamy na odpowiedź rywali. Możesz jeszcze poprawić wynik.</p>}
+            <MatchRoom {...room} />
+            {canReport && (
+              <ResultForm key={formKey} bestOf={match.bestOf} initial={saved} fixedMaps={fixedMaps} names={names} busy={busy} label={report ? 'Popraw zgłoszenie' : 'Zgłoś wynik'}
+                onSubmit={(maps) => change('POST', `${path}/reports`, { maps })} />
+            )}
+            {canJudge && (playable || match.status === 'finished') && (
+              <ResultForm key={formKey} bestOf={match.bestOf} initial={saved} fixedMaps={fixedMaps} names={names} busy={busy} label={result ? 'Zapisz korektę' : 'Zapisz wynik'}
+                onSubmit={(maps) => change('PUT', `${path}/result`, { maps })} />
+            )}
+          </div>
+          <div className="extra">
+            {!veto?.next && vetoPanel}
+            <MatchTools {...room} />
+            {canJudge && match.status !== 'finished' && (
               <ScheduleForm key={match.scheduledAt} value={match.scheduledAt} busy={busy}
                 onSave={(scheduledAt) => change('PUT', `${path}/schedule`, { scheduledAt })} />
             )}
-            {(playable || match.status === 'finished') && (
-              <>
-                <ResultForm key={formKey} bestOf={match.bestOf} initial={saved} fixedMaps={fixedMaps} names={names} busy={busy} label={result ? 'Zapisz korektę' : 'Zapisz wynik'}
-                  onSubmit={(maps) => change('PUT', `${path}/result`, { maps })} />
-                <div className="map-row">
-                  {(['A', 'B'] as const).map((winner, index) => (
-                    <button key={winner} className="quiet" disabled={busy}
-                      onClick={() => window.confirm(`Walkower dla ${names[index]}?`) && change('PUT', `${path}/result`, { walkover: winner })}>
-                      Walkower: {names[index]}
-                    </button>
-                  ))}
-                  {match.status !== 'ready' && !match.automatic && (
-                    <button className="quiet danger" disabled={busy}
-                      onClick={() => window.confirm('Skasować wynik i zgłoszenia tego meczu?') && change('POST', `${path}/reset`)}>
-                      Zresetuj mecz
-                    </button>
-                  )}
-                </div>
-              </>
+            {canJudge && (playable || match.status === 'finished') && (
+              <div className="map-row">
+                {(['A', 'B'] as const).map((winner, index) => (
+                  <button key={winner} className="quiet" disabled={busy}
+                    onClick={() => window.confirm(`Walkower dla ${names[index]}?`) && change('PUT', `${path}/result`, { walkover: winner })}>
+                    Walkower: {names[index]}
+                  </button>
+                ))}
+                {match.status !== 'ready' && !match.automatic && (
+                  <button className="quiet danger" disabled={busy}
+                    onClick={() => window.confirm('Skasować wynik i zgłoszenia tego meczu?') && change('POST', `${path}/reset`)}>
+                    Zresetuj mecz
+                  </button>
+                )}
+              </div>
             )}
-          </>
-        )}
+          </div>
+        </div>
       </div>
     </details>
   );
