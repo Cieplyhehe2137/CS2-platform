@@ -131,6 +131,7 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
     : match.room.call ? 'Sędzia wezwany'
     : report?.disputed ? 'Spór'
       : report ? 'Wynik czeka na potwierdzenie'
+        : match.status === 'ready' && game ? 'Rozgrzewka na serwerze'
         : match.status === 'ready' && match.veto?.next && match.veto.steps.length > 0 ? 'Trwa veto'
         : match.status === 'finished' ? (match.automatic ? 'Walkower po wycofaniu' : 'Zakończony')
           : match.status === 'live' ? ['Na żywo', playing?.map, game?.paused && 'pauza'].filter(Boolean).join(' · ')

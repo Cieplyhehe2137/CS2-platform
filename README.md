@@ -124,6 +124,8 @@ wysyła mu polecenia sędziego i sama wpisuje wynik. Działa tylko w turniejach 
   potrafi podać go odwrotnie. MatchZy nie ponawia nieudanych zdarzeń.
 - Po serii MatchZy czyści serwer dopiero po czasie z `mp_match_restart_delay` (dłużej przy opóźnionym GOTV)
   i nie sprawdza, czy wczytano już nowy mecz. Dlatego strona odmawia wczytania, dopóki serwer nie skończy.
+- W meczu próbnym z botami nie cofaj rundy przez zmianę stron. Ludzie wracają wtedy na właściwą stronę,
+  a boty zostają na nowej, więc robi się np. 6 na 4.
 - Strona wpisuje wynik sama tylko wtedy, gdy jest pełny i możliwy, a mecz nie ma otwartego sporu.
   W innym wypadku robi to sędzia.
 
