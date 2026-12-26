@@ -12,12 +12,16 @@ export interface TeamSummary {
   logoUrl: string | null;
 }
 
+export interface MyTeam extends TeamSummary {
+  isCaptain: boolean;
+}
+
 export interface Me {
   id: number;
   nick: string;
   avatar: string | null;
   isOrganizer: boolean;
-  teams: TeamSummary[];
+  teams: MyTeam[];
 }
 
 export interface Session {

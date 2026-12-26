@@ -26,6 +26,15 @@ export function idParam(req: Request, name: string): number {
   return id;
 }
 
+/** Nazwa widoczna publicznie: bez znaków niewidocznych i podwójnych spacji. */
+export function titleField(req: Request, name: string, max: number): string {
+  const value = textField(req, name).replace(/\s+/g, ' ');
+  if (!/^[\p{L}\p{N}\p{P}\p{S} ]{2,}$/u.test(value) || value.length > max) {
+    throw new HttpError(400, 'INVALID_INPUT', `Nazwa musi mieć od 2 do ${max} znaków.`);
+  }
+  return value;
+}
+
 export function textField(req: Request, name: string): string {
   const value: unknown = req.body?.[name];
   if (typeof value !== 'string') throw new HttpError(400, 'INVALID_INPUT', `Brakuje pola ${name}.`);

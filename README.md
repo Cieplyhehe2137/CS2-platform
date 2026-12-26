@@ -1,7 +1,7 @@
 # Platforma turniejowa (nazwa robocza)
 
-Gotowe: silnik drabinek, baza, logowanie przez Steam i drużyny. Turnieje, mecze
-i strona publiczna jeszcze nie istnieją.
+Gotowe: silnik drabinek, baza, logowanie przez Steam, drużyny, turnieje i zapisy.
+Turnieju nie da się jeszcze wystartować: mecze i wyniki to kolejny etap.
 
 - `src/engine` - silnik: czyste funkcje bez bazy, sieci i wiedzy o CS2
 - `src/server` - API (Express, MySQL 8), `migrations` - schemat bazy
@@ -38,6 +38,15 @@ razem kasują bazę z `TEST_DATABASE_URL`; bez tej zmiennej są pomijane.
 - `DEV_LOGIN=1` pozwala zalogować się lokalnie na dowolny nick. Poza localhostem
   serwer z tą opcją nie wystartuje.
 - Organizatora nadaje się w bazie: `UPDATE users SET is_organizer = 1 WHERE steam_id = '...'`.
+
+## Turnieje i zapisy
+
+- Turniej zaczyna jako szkic widoczny tylko dla organizatora. Publikacja otwiera zapisy.
+- Zapisy są otwarte do `registration_ends_at`. Zamknięcie to skrócenie tego terminu,
+  a ponowne otwarcie to jego wydłużenie.
+- Zgłoszenie kopiuje skład drużyny. Kapitan może go odświeżyć aż do startu.
+- Gracz może być w turnieju tylko w jednej drużynie. Pilnuje tego też klucz w bazie.
+- Odrzucenie zgłoszenia zwalnia graczy. Tylko organizator może je potem przywrócić.
 
 ## Na serwerze
 

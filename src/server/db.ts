@@ -5,7 +5,7 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql
 export type Db = Pool;
 /** Pula albo połączenie w transakcji. */
 export type Queryable = Pool | PoolConnection;
-type Param = string | number | boolean | Buffer | null;
+type Param = string | number | boolean | Buffer | Date | null;
 
 export const createDb = (url: string): Db => mysql.createPool({ uri: url, timezone: 'Z' });
 

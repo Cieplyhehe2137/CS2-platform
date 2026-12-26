@@ -1,0 +1,61 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, Route, Routes } from 'react-router-dom';
+import type { Session } from '../../src/shared/api.ts';
+import { api, messageOf } from './api.ts';
+import { Home } from './Home.tsx';
+import { InvitePage } from './InvitePage.tsx';
+import { Avatar, SessionContext } from './session.tsx';
+import { TeamPage } from './TeamPage.tsx';
+import { NewTournamentPage, TournamentPage } from './TournamentPage.tsx';
+
+export function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [error, setError] = useState('');
+  const refresh = useCallback(async () => {
+    try {
+      setSession(await api<Session>('GET', '/session'));
+      setError('');
+    } catch (cause) {
+      setError(messageOf(cause));
+    }
+  }, []);
+  useEffect(() => void refresh(), [refresh]);
+
+  if (!session) {
+    return (
+      <main>
+        {error
+          ? <><p className="error" role="alert">{error}</p><button onClick={refresh}>Spróbuj ponownie</button></>
+          : <p className="muted">Wczytuję…</p>}
+      </main>
+    );
+  }
+  const logOut = async () => {
+    await api('POST', '/auth/logout').catch(() => {});
+    await refresh();
+  };
+  return (
+    <SessionContext value={{ ...session, refresh }}>
+      <header>
+        <Link to="/" className="brand">Platforma turniejowa</Link>
+        {session.user && (
+          <div className="row">
+            <Avatar src={session.user.avatar} name={session.user.nick} />
+            <span className="nick">{session.user.nick}</span>
+            <button className="quiet" onClick={logOut}>Wyloguj</button>
+          </div>
+        )}
+      </header>
+      <main>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/druzyny/:id" element={<TeamPage />} />
+          <Route path="/dolacz/:token" element={<InvitePage />} />
+          <Route path="/turnieje/:slug" element={<TournamentPage />} />
+          <Route path="/nowy-turniej" element={<NewTournamentPage />} />
+          <Route path="*" element={<><h1>Nie ma takiej strony</h1><Link to="/">Wróć na stronę główną</Link></>} />
+        </Routes>
+      </main>
+    </SessionContext>
+  );
+}
