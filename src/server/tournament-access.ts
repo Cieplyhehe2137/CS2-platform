@@ -74,7 +74,7 @@ export function tournamentAccess(db: Db) {
   async function show(slug: string, viewer: User | null): Promise<Tournament> {
     const row = await find(db, slug, viewer);
     const canManage = row.ownerId === viewer?.id;
-    const [stages, registrations, teams, players, judges, announcements] = await Promise.all([
+    const [stages, registrations, teams, players, judges, announcements, servers] = await Promise.all([
       loadStages(db, row.id),
       rows<{ id: number; teamId: number; status: RegistrationStatus; checkedInAt: Date | null }>(db, `
         SELECT id, team_id AS teamId, status, checked_in_at AS checkedInAt FROM registrations WHERE tournament_id = ?
@@ -90,6 +90,8 @@ export function tournamentAccess(db: Db) {
       rows<{ id: number; text: string; createdAt: Date }>(db, `
         SELECT id, body AS text, created_at AS createdAt FROM announcements
         WHERE tournament_id = ? ORDER BY id DESC`, [row.id]),
+      rows<Tournament['servers'][number]>(db,
+        'SELECT id, name, address FROM game_servers WHERE tournament_id = ? ORDER BY id', [row.id]),
     ]);
     const isJudge = judges.some((judge) => judge.id === viewer?.id);
     const captainOf = (teamId: number) => teams.find((team) => team.id === teamId)?.captainId;
@@ -114,6 +116,7 @@ export function tournamentAccess(db: Db) {
       streamUrl: row.streamUrl,
       canJudge: canManage || isJudge,
       judges,
+      servers: canManage || isJudge ? servers : [],
       announcements: announcements.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
       mapPool: row.mapPool,
       stages: stages.map((stage) => stage.config),

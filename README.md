@@ -102,6 +102,31 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
   a w `audit_log` zostaje tylko sam fakt.
 - Link do transmisji musi być z `https://`; ma go cały turniej i każdy mecz osobno.
 
+## Serwer CS2
+
+Strona wczytuje mecz na serwer gry z pluginem [MatchZy](https://github.com/shobhit-pathak/MatchZy),
+wysyła mu polecenia sędziego i sama wpisuje wynik. Działa tylko w turniejach z vetem.
+
+- Sprawdzony zestaw (grudzień 2026): Metamod 2.0.0.1494, CounterStrikeSharp 1.0.381, MatchZy 0.9.3.
+  CounterStrikeSharp z paczki MatchZy 0.9.3 wywraca serwer przy starcie mapy, trzeba dograć nowszy.
+- Serwer musi mieć `-usercon`, `+rcon_password` i `-allow_round_backup_files`. Bez ostatniej opcji
+  gra nie zapisuje rund i cofanie nie działa.
+- Dwa kierunki: strona łączy się z konsolą serwera (TCP, port gry), a serwer ze stroną przez HTTPS.
+  Hosting strony musi więc wypuszczać połączenia na port serwera.
+- `src/server/rcon.ts` to klient konsoli. Poza `DEV_LOGIN` nie łączy się z adresami prywatnymi.
+  Protokół nie jest szyfrowany, więc hasło konsoli musi być inne niż wszystkie pozostałe.
+- Hasło konsoli leży w `game_servers` otwartym tekstem i API nigdy go nie oddaje.
+- Komendy sędziego powstają tylko w `parseCommand` (`src/server/game-server.ts`). Średnik zaczyna w konsoli
+  nową komendę, więc tekst na czat przechodzi przez `chatText`.
+- Każde wczytanie to nowy wiersz w `server_matches`: jego id jest numerem meczu w MatchZy, a token
+  wpuszcza serwer tylko do tego jednego meczu. Reset meczu kasuje wiersz, więc spóźnione zdarzenia przepadają.
+- Wynik bierzemy ze zdarzeń `round_end` i `map_result`, a nie z `get5_status`, który przy zmianie stron
+  potrafi podać go odwrotnie. MatchZy nie ponawia nieudanych zdarzeń.
+- Po serii MatchZy czyści serwer dopiero po czasie z `mp_match_restart_delay` (dłużej przy opóźnionym GOTV)
+  i nie sprawdza, czy wczytano już nowy mecz. Dlatego strona odmawia wczytania, dopóki serwer nie skończy.
+- Strona wpisuje wynik sama tylko wtedy, gdy jest pełny i możliwy, a mecz nie ma otwartego sporu.
+  W innym wypadku robi to sędzia.
+
 ## Wygląd
 
 - Kolory, promienie i czcionka (Inter) są przepisane z pickembot.pl na początek

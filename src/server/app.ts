@@ -7,6 +7,7 @@ import { adminRouter, banOf } from './admin.ts';
 import { authRouter, currentUser } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
+import { gameEventsRouter, gameServerRouter } from './game-server.ts';
 import { HttpError } from './http.ts';
 import { tournamentPage } from './page.ts';
 import { playRouter } from './play.ts';
@@ -29,6 +30,8 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
     next();
   });
 
+  // Przed sprawdzaniem Origin: te adresy woła serwer gry, a nie przeglądarka.
+  app.use('/api', gameEventsRouter(db, config));
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const { origin } = req.headers;
@@ -51,6 +54,7 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
   app.use('/api', teamsRouter(db));
   app.use('/api', tournamentsRouter(db));
   app.use('/api', playRouter(db));
+  app.use('/api', gameServerRouter(db, config));
   app.use('/api', staffRouter(db));
   app.use('/api', adminRouter(db));
   app.use('/api', () => {

@@ -57,6 +57,8 @@ export interface Tournament extends TournamentSummary {
   /** Organizator albo sędzia. */
   canJudge: boolean;
   judges: Pick<Person, 'id' | 'nick' | 'avatar'>[];
+  /** Serwery CS2; widzą je tylko organizator i sędziowie. */
+  servers: { id: number; name: string; address: string }[];
   /** Od najnowszego. */
   announcements: { id: number; text: string; createdAt: string }[];
   /**
@@ -75,6 +77,7 @@ export interface Tournament extends TournamentSummary {
 /** Tyle przed startem kapitanowie mogą zacząć potwierdzać obecność. */
 export const CHECK_IN_MINUTES = 60;
 export const MAX_JUDGES = 10;
+export const MAX_SERVERS = 10;
 export const MAX_ANNOUNCEMENTS = 20;
 export const MAX_ANNOUNCEMENT = 1000;
 export const MIN_TEAMS = 4;

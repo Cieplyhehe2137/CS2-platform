@@ -63,7 +63,9 @@ Zacznij od 4 znajomych drużyn w Single Elimination BO1, zanim ogłosisz większ
 ## W dniu turnieju
 
 - Godzinę przed startem kapitanowie potwierdzają obecność. Przed startem sprawdź w Panelu, kogo brakuje.
-- Adres i hasło serwera wpisz w meczu, w „Serwer i transmisja". Zobaczą je tylko gracze tego meczu.
+- Z własnym serwerem CS2: dodaj go w Panelu, w „Serwery CS2", a po vecie kliknij przy meczu „Wczytaj mecz na serwer".
+  Wymagania serwera są w README. Przed turniejem rozegraj na nim jeden próbny mecz z żywymi graczami.
+- Bez takiego serwera wpisz adres i hasło w meczu, w „Serwer i transmisja". Zobaczą je tylko gracze tego meczu.
 - Zakładka Panel pokazuje, ile spraw czeka na decyzję. Wezwania sędziego są na samej górze.
 - Swiss: po ostatnim wyniku sprawdź proponowane pary i opublikuj rundę.
 - Zły wynik popraw przed rozpoczęciem następnych meczów. Korekta zmieniająca zwycięzcę

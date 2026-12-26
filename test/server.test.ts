@@ -12,7 +12,9 @@ import type { Config } from '../src/server/config.ts';
 import { createDb, migrate, rows, run, transaction } from '../src/server/db.ts';
 import type { Db } from '../src/server/db.ts';
 import { tournamentPage } from '../src/server/page.ts';
+import { withRcon } from '../src/server/rcon.ts';
 import { execFileSync } from 'node:child_process';
+import { fakeCs2 } from './fake-cs2.ts';
 import { ACTIVE_DUTY } from '../src/shared/cs2.ts';
 import type { Account, Invite, Person, Session, Team } from '../src/shared/api.ts';
 import type { Tournament, TournamentSettings, TournamentSummary } from '../src/shared/tournament.ts';
@@ -64,7 +66,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 6);
+    assert.equal((await migrate(url!)).length, 7);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -1172,6 +1174,193 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
       { env: { ...process.env, DATABASE_URL: url! }, stdio: 'pipe' });
     return account;
   }
+
+  /** Turniej z vetem, serwerem i dokończonym vetem w pierwszym półfinale. */
+  async function withServer(bestOf: 1 | 3 = 1) {
+    const game = await fakeCs2('rcon-tajne');
+    servers.push(game);
+    const settingsOf = bracket(4);
+    const stages = settingsOf.stages.map((stage) => ({ ...stage, bestOf }));
+    const setup = await running(4, { ...settingsOf, stages, mapPool: ACTIVE_DUTY });
+    const { own, match } = setup;
+    const at = '/stages/1/matches/r1m1';
+    const added = await own('POST', '/servers', { name: 'Serwer 1', address: game.address, rconPassword: 'rcon-tajne' });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    for (let { veto } = await match('r1m1'); veto!.next; { veto } = await match('r1m1')) {
+      const move = veto!.next.type === 'side' ? 'CT' : veto!.available[0];
+      assert.equal((await own('POST', `${at}/veto`, { step: veto!.steps.length, move })).status, 200);
+    }
+    const serverId = added.body.servers[0]!.id;
+    const site = { url: '', header: '', token: '', config: {} as Record<string, any> };
+    game.hooks.load = async (address, header, token) => {
+      // Serwer zna publiczny adres strony; w teście ten sam adres jest na innym porcie.
+      Object.assign(site, { url: address.replace(ORIGIN, base), header, token });
+      const response = await fetch(site.url, { headers: { [header]: token } });
+      if (!response.ok) return null;
+      site.config = await response.json() as Record<string, any>;
+      return site.config.matchid as number;
+    };
+    const event = async (body: object, token = site.token) => (await fetch(`${site.url}/events`, {
+      method: 'POST', headers: { 'content-type': 'application/json', [site.header]: token }, body: JSON.stringify(body),
+    })).status;
+    const score = (a: number, b: number, map_number = 0, name = 'round_end') =>
+      event({ event: name, map_number, team1: { score: a }, team2: { score: b } });
+    const command = (action: string, body: object = {}) => own('POST', `${at}/server/command`, { action, ...body });
+    return { ...setup, game, at, serverId, site, event, score, command, load: () => own('POST', `${at}/server`, { serverId }) };
+  }
+
+  test('serwer CS2: sprawdza hasło przy dodaniu i nie pokazuje go nikomu', async () => {
+    const { own, act, captains, game, serverId, at } = await withServer();
+    const { a } = await captains('r1m1');
+    const add = (changes: object, cookie?: string) => {
+      const body = { name: 'Drugi', address: game.address, rconPassword: 'rcon-tajne', ...changes };
+      return code(cookie ? act(cookie, 'POST', '/servers', body) : own('POST', '/servers', body));
+    };
+    assert.equal(await add({ rconPassword: 'zle' }), '400 WRONG_RCON_PASSWORD');
+    assert.equal(await add({ address: '127.0.0.1:1' }), '502 SERVER_UNREACHABLE');
+    for (const bad of [{ address: 'a b' }, { address: 'x:99999' }, { address: 'http://x' }, { rconPassword: '' }, { rconPassword: 'a b' }, { name: '' }]) {
+      assert.equal(await add(bad), '400 INVALID_INPUT', JSON.stringify(bad));
+    }
+    assert.equal(await add({}, a), '403 NOT_OWNER');
+    game.state.plugin = false;
+    assert.equal(await add({}), '409 NO_MATCHZY');
+    game.state.plugin = true;
+
+    const judge = await user('sedzia');
+    await own('PUT', `/judges/${judge.id}`);
+    for (const cookie of ['', a, judge.cookie]) {
+      const { body } = await act(cookie, 'GET', '');
+      assert.equal(body.servers.length, cookie === judge.cookie ? 1 : 0);
+      assert.ok(!JSON.stringify(body).includes('rcon-tajne'));
+    }
+    assert.equal(await code(act(a, 'POST', `${at}/server`, { serverId })), '403 NOT_JUDGE');
+    assert.equal(await code(act(a, 'POST', `${at}/server/command`, { action: 'pause' })), '403 NOT_JUDGE');
+    assert.equal(await code(act(judge.cookie, 'DELETE', `/servers/${serverId}`)), '403 NOT_OWNER');
+    assert.equal((await own('DELETE', `/servers/${serverId}`)).body.servers.length, 0);
+
+    // Poza własnym komputerem strona nie łączy się z siecią prywatną.
+    await assert.rejects(withRcon({ address: game.address, password: 'x', allowPrivate: false }, async () => {}), { code: 'PRIVATE_ADDRESS' });
+  });
+
+  test('serwer CS2: mecz od wczytania, przez cofniętą rundę, do wyniku', async () => {
+    const { act, match, captains, squads, game, site, event, score, command, load } = await withServer(3);
+    assert.equal(await code(command('pause')), '409 NO_SERVER');
+    assert.equal((await load()).status, 200);
+    const loaded = await match('r1m1');
+    const { teamA } = loaded;
+    assert.equal(loaded.game!.phase, 'loaded');
+    assert.equal(loaded.room.server!.address, game.address);
+    assert.ok(game.commands.includes(`sv_password "${loaded.room.server!.password}"`));
+    const maps = loaded.veto!.maps;
+    assert.equal(site.config.num_maps, 3);
+    assert.deepEqual(site.config.maplist.map((name: string) => name.slice(3)), maps.map(({ map }) => map.toLowerCase().replace('dust ii', 'dust2')));
+    assert.deepEqual(site.config.map_sides, maps.map(({ startsCt }) => startsCt ? `team${startsCt === 'A' ? 1 : 2}_ct` : 'knife'));
+    const steamIds = await rows<{ steamId: string }>(db, `SELECT steam_id AS steamId FROM users WHERE id IN (${squads.get(teamA!)!.ids.join()})`);
+    assert.deepEqual(site.config.team1.players.toSorted(), steamIds.map((entry) => entry.steamId).toSorted());
+    assert.equal(site.config.spectators.players.length, 1);
+    assert.equal(await code(load()), '409 SERVER_BUSY');
+
+    // Bez właściwego tokenu nikt nie odczyta składów ani nie wpisze wyniku.
+    assert.equal((await fetch(site.url)).status, 401);
+    assert.equal(await event({ event: 'going_live' }, 'x'), 401);
+
+    assert.equal((await command('start')).status, 200);
+    assert.equal(await event({ event: 'player_death' }), 204);
+    assert.equal(await event({ event: 'going_live' }), 204);
+    assert.equal((await match('r1m1')).status, 'live');
+    await score(1, 0);
+    await score(2, 0);
+    await score(2, 1);
+    assert.equal((await command('restore', { round: 2 })).body.play[0]!.matches[0]!.game!.paused, true);
+    assert.deepEqual((await match('r1m1')).game!.maps, [{ map: maps[0]!.map, a: 2, b: 0 }]);
+    const { a } = await captains('r1m1');
+    const seen = (await act(a, 'GET', '')).body.play[0]!.matches[0]!.game!;
+    assert.deepEqual([seen.maps.length, seen.restorable], [1, []]);
+    assert.equal((await command('unpause')).status, 200);
+    await command('say', { text: 'Gramy; quit' });
+    assert.equal(game.commands.at(-1), 'css_asay Gramy quit');
+    for (const bad of [{ action: 'quit' }, { action: 'restore', round: '1; quit' }, { action: 'say', text: ';' }]) {
+      assert.equal((await command(bad.action, bad)).status, 400, JSON.stringify(bad));
+    }
+    game.state.stuck = true;
+    const refused = await command('restore', { round: 1 });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error.message, /halftime/);
+    game.state.stuck = false;
+
+    await score(13, 4, 0, 'map_result');
+    assert.equal((await match('r1m1')).status, 'live');
+    assert.equal((await match('r1m1')).game!.phase, 'loaded');
+    assert.equal((await command('start')).status, 200);
+    assert.equal(game.commands.at(-1), 'mp_warmup_end');
+    await event({ event: 'going_live' });
+    assert.equal((await match('r1m1')).game!.phase, 'live');
+    await score(16, 14, 1, 'map_result');
+    await event({ event: 'series_end' });
+    const done = await match('r1m1');
+    assert.deepEqual([done.status, done.winner, done.game, done.room.server], ['finished', teamA, null, null]);
+    assert.deepEqual(done.result, { kind: 'played', maps: [{ map: maps[0]!.map, a: 13, b: 4 }, { map: maps[1]!.map, a: 16, b: 14 }] });
+    const history = (await act((await captains('r1m1')).a, 'GET', '/history'));
+    assert.equal(history.status, 403);
+  });
+
+  test('serwer CS2: reset, spór i przerwany mecz oddają decyzję człowiekowi', async () => {
+    const { own, act, match, captains, game, at, event, score, command, load, site } = await withServer();
+    assert.equal((await load()).status, 200);
+    await event({ event: 'going_live' });
+    await score(13, 5);
+    await own('POST', `${at}/reset`);
+    // Stary token już nie działa, więc spóźniony wynik nie wróci.
+    assert.equal(await score(13, 5, 0, 'map_result'), 401);
+    assert.equal((await match('r1m1')).status, 'ready');
+
+    // Porzucony mecz z tej strony kończy się sam, a cudzy zostaje.
+    const { source } = game.state;
+    game.state.source = 'https://inna.pl/mecz.json';
+    assert.equal(await code(load()), '409 SERVER_BUSY');
+    game.state.source = source;
+    // Po serii serwer czyści się sam, z opóźnieniem. Nowy mecz musi na to poczekać.
+    game.state.gamestate = 'post_game';
+    assert.equal(await code(load()), '409 SERVER_FINISHING');
+    assert.ok(!game.commands.includes('css_endmatch'));
+    game.state.gamestate = 'warmup';
+    assert.equal((await load()).status, 200);
+    assert.ok(game.commands.includes('css_endmatch'));
+    await score(9, 5);
+    await event({ event: 'series_end' });
+    assert.deepEqual([(await match('r1m1')).status, (await match('r1m1')).game!.phase], ['live', 'ended']);
+    // Serwer zdążył się zrestartować: odpięcie działa, inne polecenia nie.
+    Object.assign(game.state, { matchId: 0, gamestate: 'none' });
+    assert.equal(await code(command('pause')), '409 OTHER_MATCH');
+    assert.equal((await command('end')).body.play[0]!.matches[0]!.game, null);
+
+    assert.equal((await load()).status, 200);
+    const { a, b } = await captains('r1m1');
+    const { map } = (await match('r1m1')).veto!.maps[0]!;
+    await act(a, 'POST', `${at}/reports`, { maps: [{ map, a: 13, b: 0 }] });
+    await act(b, 'POST', `${at}/dispute`, { reportId: (await match('r1m1')).report!.id, note: 'Nie tak było' });
+    await score(5, 13, 0, 'map_result');
+    assert.deepEqual([(await match('r1m1')).status, (await match('r1m1')).report!.disputed], ['live', true]);
+    assert.equal((await own('PUT', `${at}/result`, { maps: [{ map, a: 5, b: 13 }] })).status, 200);
+    assert.equal(await event({ event: 'series_end' }), 204);
+
+    // Nieudane wczytanie nie zostawia śladu.
+    await own('POST', `${at}/reset`);
+    Object.assign(game.state, { matchId: 0, gamestate: 'none' });
+    game.hooks.load = async () => null;
+    assert.equal(await code(load()), '409 LOAD_FAILED');
+    assert.equal((await match('r1m1')).game, null);
+    assert.equal((await rows(db, 'SELECT id FROM server_matches')).length, 0);
+    assert.ok(site.token.length >= 32);
+  });
+
+  test('serwer CS2: wynik z serwera ma w historii własny podpis', async () => {
+    const { own, score, load } = await withServer();
+    await load();
+    await score(13, 5, 0, 'map_result');
+    const [entry] = (await own('GET', '/history')).body as unknown as { actor: string; action: string }[];
+    assert.deepEqual([entry!.actor, entry!.action], ['Serwer CS2', 'auto_result']);
+  });
 
   test('administrator nadaje i odbiera rolę organizatora, nikt inny', async () => {
     const admin = await administrator();

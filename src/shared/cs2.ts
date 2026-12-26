@@ -16,3 +16,6 @@ export function isPossibleScore({ a, b }: MapScore): boolean {
   if (winner === 13) return loser <= 11;
   return winner >= 16 && (winner - 16) % 3 === 0 && loser >= winner - 4 && loser <= winner - 2;
 }
+
+/** Nazwa pliku mapy na serwerze gry: 'Dust II' to de_dust2. */
+export const serverMap = (map: string) => `de_${map === 'Dust II' ? 'dust2' : map.toLowerCase()}`;
