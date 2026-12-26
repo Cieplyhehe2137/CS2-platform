@@ -13,7 +13,9 @@
     "migrate": "node --env-file-if-exists=.env src/server/migrate.ts",
     "start": "node --env-file-if-exists=.env src/server/main.ts",
     "typecheck": "tsc && tsc -p web",
-    "test": "node --env-file-if-exists=.env --test \"test/**/*.test.ts\""
+    "test": "node --env-file-if-exists=.env --test \"test/**/*.test.ts\"",
+    "organizer": "node --env-file-if-exists=.env src/server/make-organizer.ts",
+    "rehearsal": "node --env-file-if-exists=.env scripts/rehearsal.ts"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

@@ -1,4 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
+import { setTimeout } from 'node:timers/promises';
 import mysql from 'mysql2/promise';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 
@@ -14,12 +15,37 @@ export async function rows<T>(db: Queryable, sql: string, params: Param[] = []):
   return result as T[];
 }
 
-export async function run(db: Queryable, sql: string, params: Param[] = []): Promise<ResultSetHeader> {
-  const [result] = await db.execute<ResultSetHeader>(sql, params);
-  return result;
+const ATTEMPTS = 5;
+
+const hasCode = (error: unknown, code: string): boolean =>
+  error instanceof Error && 'code' in error && error.code === code;
+
+/**
+ * Przy równoczesnych zapisach MySQL może przerwać jedną z operacji zakleszczeniem.
+ * Wycofuje ją wtedy w całości, więc wystarczy zacząć od nowa.
+ */
+async function retryDeadlock<T>(work: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work();
+    } catch (error) {
+      if (attempt === ATTEMPTS || !hasCode(error, 'ER_LOCK_DEADLOCK')) throw error;
+      await setTimeout(Math.random() * 20 * attempt);
+    }
+  }
 }
 
-export async function transaction<T>(db: Db, work: (tx: PoolConnection) => Promise<T>): Promise<T> {
+export async function run(db: Queryable, sql: string, params: Param[] = []): Promise<ResultSetHeader> {
+  const execute = async () => (await db.execute<ResultSetHeader>(sql, params))[0];
+  // W transakcji zakleszczenie wycofuje ją całą, więc ponawia dopiero `transaction`.
+  return 'getConnection' in db ? retryDeadlock(execute) : execute();
+}
+
+/** `work` może się wykonać więcej niż raz, więc poza bazą nie może niczego zmieniać. */
+export const transaction = <T>(db: Db, work: (tx: PoolConnection) => Promise<T>): Promise<T> =>
+  retryDeadlock(() => attemptTransaction(db, work));
+
+async function attemptTransaction<T>(db: Db, work: (tx: PoolConnection) => Promise<T>): Promise<T> {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -34,8 +60,7 @@ export async function transaction<T>(db: Db, work: (tx: PoolConnection) => Promi
   }
 }
 
-export const isDuplicate = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 'ER_DUP_ENTRY';
+export const isDuplicate = (error: unknown): boolean => hasCode(error, 'ER_DUP_ENTRY');
 
 const MIGRATIONS = new URL('../../migrations/', import.meta.url);
 

@@ -37,7 +37,7 @@ razem kasują bazę z `TEST_DATABASE_URL`; bez tej zmiennej są pomijane.
 - Logowanie przez Steam działa bez klucza. `STEAM_API_KEY` dodaje nick i avatar.
 - `DEV_LOGIN=1` pozwala zalogować się lokalnie na dowolny nick. Poza localhostem
   serwer z tą opcją nie wystartuje.
-- Organizatora nadaje się w bazie: `UPDATE users SET is_organizer = 1 WHERE steam_id = '...'`.
+- Organizatora nadaje `npm run organizer -- <SteamID64>`. Ta osoba musi się wcześniej raz zalogować.
 
 ## Turnieje i zapisy
 
@@ -71,6 +71,14 @@ razem kasują bazę z `TEST_DATABASE_URL`; bez tej zmiennej są pomijane.
 
 `npm run build`, `npm run migrate`, `npm start`. Serwer podaje stronę i API spod jednego
 adresu, a `APP_URL` musi być dokładnie tym adresem.
+Lista kroków do prawdziwego turnieju: [PIERWSZY-TURNIEJ.md](PIERWSZY-TURNIEJ.md).
+
+## Próba generalna
+
+`npm run build`, potem `npm run rehearsal`. Skrypt uruchamia zbudowaną stronę i przez HTTP
+rozgrywa turniej 16 fikcyjnych drużyn: zapisy, spory, walkower, korektę, wycofanie, restart
+serwera i playoffy. Działa tylko na lokalnym MySQL i za każdym razem kasuje bazę
+`tournament_rehearsal`. Z `-- --keep` zostawia stronę włączoną do obejrzenia.
 
 ## Jak działa silnik
 

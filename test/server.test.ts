@@ -9,7 +9,7 @@ import mysql from 'mysql2/promise';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import type { Config } from '../src/server/config.ts';
-import { createDb, migrate, rows, run } from '../src/server/db.ts';
+import { createDb, migrate, rows, run, transaction } from '../src/server/db.ts';
 import type { Db } from '../src/server/db.ts';
 import { tournamentPage } from '../src/server/page.ts';
 import type { Invite, Session, Team } from '../src/shared/api.ts';
@@ -845,5 +845,25 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.deepEqual(await shown(), []);
     await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
     assert.deepEqual(await shown(), ['Zimowy Puchar Łodzi']);
+  });
+
+  test('zakleszczone transakcje są ponawiane, a nie odrzucane', async () => {
+    const [first, second] = [await user('pierwszy'), await user('drugi')];
+    let attempts = 0;
+    let waiting = 2;
+    let release = () => {};
+    const bothLocked = new Promise<void>((resolve) => { release = resolve; });
+    // Każda blokuje swój wiersz i sięga po wiersz drugiej: jedna musi zostać przerwana.
+    const cross = (own: number, other: number) => transaction(db, async (tx) => {
+      attempts++;
+      await run(tx, "UPDATE users SET nick = CONCAT(nick, '1') WHERE id = ?", [own]);
+      if (--waiting === 0) release();
+      await bothLocked;
+      await run(tx, "UPDATE users SET nick = CONCAT(nick, '2') WHERE id = ?", [other]);
+    });
+    await Promise.all([cross(first.id, second.id), cross(second.id, first.id)]);
+    assert.equal(attempts, 3);
+    const nicks = await rows<{ nick: string }>(db, 'SELECT nick FROM users ORDER BY id');
+    assert.deepEqual(nicks.map(({ nick }) => nick.replace(/[12]{2}$/, '!')), ['pierwszy!', 'drugi!']);
   });
 });
