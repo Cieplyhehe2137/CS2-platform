@@ -32,10 +32,25 @@ export function NewTournamentPage() {
 /** Ile spraw czeka na organizatora. */
 function decisions(tournament: Tournament): number {
   if (tournament.status === 'draft' || tournament.status === 'published') {
-    return tournament.registrations.filter((entry) => entry.status === 'pending').length;
+    // Zgłoszenia przyjmuje tylko organizator, a sędzia ma pracę dopiero po starcie.
+    return !tournament.canManage ? 0 : tournament.registrations.filter((entry) => entry.status === 'pending').length;
   }
-  const disputes = tournament.play.flatMap((stage) => stage.matches).filter((match) => match.report?.disputed).length;
+  const disputes = tournament.play.flatMap((stage) => stage.matches).filter((match) => match.canJudge && match.report?.disputed).length;
   return disputes + (tournament.proposal ? 1 : 0) + (tournament.playoffSeeds ? 1 : 0);
+}
+
+function Announcements({ entries }: { entries: Tournament['announcements'] }) {
+  const [latest, ...older] = entries;
+  if (!latest) return null;
+  const show = ({ id, text, createdAt }: typeof latest) => (
+    <div key={id}><span className="small">{formatDate(createdAt)}</span><div className="rules">{text}</div></div>
+  );
+  return (
+    <aside className="notice" aria-label="Ogłoszenia organizatora">
+      {show(latest)}
+      {older.length > 0 && <details><summary>Starsze ogłoszenia ({older.length})</summary>{older.map(show)}</details>}
+    </aside>
+  );
 }
 
 export function TournamentPage() {
@@ -50,7 +65,7 @@ export function TournamentPage() {
   const started = tournament.status === 'running' || tournament.status === 'finished';
   const has = (format: string) => started && tournament.stages.some((stage) => stage.format === format);
   const props = { tournament, busy, change };
-  const waiting = tournament.canManage ? decisions(tournament) : 0;
+  const waiting = tournament.canJudge ? decisions(tournament) : 0;
   const tabs = [
     { id: '', name: 'Przegląd', show: true, view: <OverviewTab {...props} /> },
     { id: 'drabinka', name: 'Drabinka', show: has('single_elimination'), view: <BracketTab {...props} /> },
@@ -62,7 +77,7 @@ export function TournamentPage() {
       view: <section><h2>Regulamin</h2><p className="rules">{tournament.rules}</p></section>,
     },
     {
-      id: 'panel', name: 'Panel', show: tournament.canManage,
+      id: 'panel', name: 'Panel', show: tournament.canManage || (tournament.canJudge && started),
       view: started ? <OrganizerPlay {...props} />
         : <OrganizerSignup {...props} path={path} setTournament={setTournament} setError={setError} />,
     },
@@ -93,6 +108,7 @@ export function TournamentPage() {
         ))}
       </nav>
       {error && <p className="error" role="alert">{error}</p>}
+      <Announcements entries={tournament.announcements} />
       {current.id === '' && waiting > 0 && (
         <p><Link to={`${base}/panel`}>Sprawy czekające na Twoją decyzję: {waiting}</Link></p>
       )}

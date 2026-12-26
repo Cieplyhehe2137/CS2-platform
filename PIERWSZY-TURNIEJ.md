@@ -33,7 +33,7 @@ Proces ma się sam podnosić po awarii i restarcie serwera (Plesk, systemd albo 
 Restart w trakcie turnieju niczego nie gubi.
 
 - [ ] Zaloguj się przez Steam prawdziwym kontem. Tego nie sprawdza żaden test ani próba.
-- [ ] `npm run organizer -- <Twój SteamID64>`
+- [ ] `npm run admin -- <Twój SteamID64>`; innych organizatorów dodasz potem na `/administracja`
 - [ ] Wklej link do turnieju na Discordzie i sprawdź podgląd.
 
 ## Kopia bazy
@@ -56,7 +56,9 @@ Zacznij od 4 znajomych drużyn w Single Elimination BO1, zanim ogłosisz większ
       dowód wyniku (zrzut ekranu), kontakt do organizatora. Tego aplikacja nie pilnuje.
 - [ ] Pula map w ustawieniach turnieju zgadza się z aktualną pulą Valve.
 - [ ] Każda drużyna ma 5 graczy na stronie, a kapitan wie, gdzie zgłasza się wynik.
-- [ ] Przed startem sprawdź składy i rozstawienie. Potem nie da się ich zmienić.
+- [ ] Przed startem sprawdź składy i rozstawienie. Potem zmienisz tylko
+      skład, awaryjnie, w panelu turnieju.
+- [ ] Co najmniej jeden sędzia, który nie gra, jeśli Ty grasz w turnieju.
 
 ## W dniu turnieju
 

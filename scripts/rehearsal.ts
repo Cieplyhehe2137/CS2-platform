@@ -107,7 +107,7 @@ async function rehearse() {
   const admin = await mysql.createConnection(databaseUrl.href);
   const [[account]] = await admin.query<mysql.RowDataPacket[]>("SELECT steam_id FROM users WHERE nick = 'Organizator'");
   await admin.end();
-  await promisify(execFile)(process.execPath, ['src/server/make-organizer.ts', account!.steam_id], { env });
+  await promisify(execFile)(process.execPath, ['src/server/grant.ts', 'organizer', account!.steam_id], { env });
   passed('uprawnienia organizatora nadane poleceniem');
 
   const settings: TournamentSettings = {
@@ -151,6 +151,16 @@ async function rehearse() {
   let state = await ok<Tournament>(organizer, 'POST', `${path}/start`);
   assert.equal(state.registrations.filter((entry) => entry.status === 'accepted').length, 16);
   passed('16 miejsc zajętych, siedemnasta drużyna odrzucona przy starcie');
+
+  const judge = await logIn('Sędzia');
+  const idOf = async (cookie: string) => (await ok<Session>(cookie, 'GET', '/session')).user!.id;
+  await ok(organizer, 'PUT', `${path}/judges/${await idOf(judge)}`);
+  const [firstTeam] = state.registrations;
+  const leaving = firstTeam!.players.find((player) => !player.nick.startsWith('Kapitan'))!;
+  const replacement = await idOf(await logIn('Zmiennik'));
+  state = await ok<Tournament>(organizer, 'PUT', `${path}/registrations/${firstTeam!.id}/players/${leaving.id}`, { replacementId: replacement });
+  assert.ok(state.registrations[0]!.players.some((player) => player.id === replacement));
+  passed('sędzia dodany, a gracz podmieniony po starcie');
 
   // Własny rachunek zwycięstw, niezależny od silnika.
   const winners = new Map<string, number>();
@@ -203,7 +213,8 @@ async function rehearse() {
   async function dispute(stage: number, match: MatchView) {
     const { rival, reportId } = await report(stage, match, 'A', 'A');
     await ok(rival, 'POST', `${at(stage, match.key)}/dispute`, { reportId, note: 'To my wygraliśmy' });
-    await ok(organizer, 'PUT', `${at(stage, match.key)}/result`, score(match, 'B'));
+    // W Swiss rozstrzyga organizator, w playoffach sędzia.
+    await ok(stage === 1 ? organizer : judge, 'PUT', `${at(stage, match.key)}/result`, score(match, 'B'));
     winners.set(`${stage}/${match.key}`, team(match, 'B'));
   }
   function checkStandings() {
@@ -279,7 +290,7 @@ async function rehearse() {
   const visitor = await ok<Tournament>('', 'GET', path);
   assert.ok(visitor.play.every((stage) => stage.matches.every((match) => match.report === null && match.mySide === null)));
   assert.ok(!visitor.canManage && visitor.registrations.every((entry) => entry.status === 'accepted'));
-  await refused('NOT_OWNER', '', 'GET', `${path}/history`);
+  await refused('NOT_JUDGE', '', 'GET', `${path}/history`);
   const history = await ok<HistoryEntry[]>(organizer, 'GET', `${path}/history`);
   assert.equal(history.filter((entry) => entry.action === 'dispute').length, 2);
   for (const tab of ['', '/drabinka', '/tabela', '/mecze', '/druzyny', '/regulamin']) {

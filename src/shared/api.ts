@@ -16,11 +16,36 @@ export interface MyTeam extends TeamSummary {
   isCaptain: boolean;
 }
 
+/** Konto znalezione przez organizatora. */
+export interface Person {
+  id: number;
+  nick: string;
+  avatar: string | null;
+  steamId: string;
+}
+
+export interface Ban {
+  reason: string;
+  /** null: bezterminowo. */
+  expiresAt: string | null;
+}
+
+/** Konto w panelu administratora. */
+export interface Account extends Omit<Person, 'id'> {
+  /** null, gdy zbanowany SteamID nie ma konta na stronie. */
+  id: number | null;
+  isOrganizer: boolean;
+  isAdmin: boolean;
+  ban: Ban | null;
+}
+
 export interface Me {
   id: number;
   nick: string;
   avatar: string | null;
   isOrganizer: boolean;
+  isAdmin: boolean;
+  ban: Ban | null;
   teams: MyTeam[];
 }
 

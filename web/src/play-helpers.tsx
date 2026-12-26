@@ -65,7 +65,7 @@ export function MatchGrid({ tournament, busy, change, matches, labels = false, o
         const { stage, match } = entry;
         return (
           <MatchCard key={`${stage.position}/${match.key}/${match.teamA}/${match.teamB}`} stage={stage.position} match={match}
-            label={labels ? labelOf(entry) : undefined} nameOf={nameOf} canManage={tournament.canManage} busy={busy} change={change} open={open} />
+            label={labels ? labelOf(entry) : undefined} nameOf={nameOf} busy={busy} change={change} open={open} />
         );
       })}
     </div>

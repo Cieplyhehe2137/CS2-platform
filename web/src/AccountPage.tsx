@@ -39,7 +39,7 @@ export function AccountPage() {
       <section>
         <h2>Usunięcie konta</h2>
         <p>Skasujemy Twój SteamID, nick, avatar i miejsce w drużynach. W rozegranych turniejach zostanie „Usunięty gracz”, a zgłoszenia do turniejów przed startem stracą Cię ze składu.</p>
-        <p className="muted">Jeśli jesteś kapitanem drużyny z innymi graczami, najpierw przekaż komuś opaskę. Szczegóły są w <Link to="/prywatnosc">polityce prywatności</Link>.</p>
+        <p className="muted">Jeśli jesteś kapitanem drużyny z innymi graczami, najpierw przekaż komuś opaskę. Jeśli masz bana, on zostaje. Szczegóły są w <Link to="/prywatnosc">polityce prywatności</Link>.</p>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="quiet danger" disabled={busy} onClick={remove}>Usuń konto</button>
       </section>

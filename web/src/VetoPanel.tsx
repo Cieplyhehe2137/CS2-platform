@@ -7,12 +7,12 @@ import type { Change } from './MatchCard.tsx';
 
 const TASK = { ban: 'banuje mapę', pick: 'wybiera mapę', side: 'wybiera stronę' };
 
-export function VetoPanel({ match, veto, path, names, canManage, busy, change }: {
+export function VetoPanel({ match, veto, path, names, canJudge, busy, change }: {
   match: MatchView;
   veto: Veto;
   path: string;
   names: [string, string];
-  canManage: boolean;
+  canJudge: boolean;
   busy: boolean;
   change: Change;
 }) {
@@ -24,7 +24,7 @@ export function VetoPanel({ match, veto, path, names, canManage, busy, change }:
   const picked = selection.step === step && available.includes(selection.map) ? selection.map : '';
   const nameOf = (side: Side) => names[side === 'A' ? 0 : 1];
   const tagOf = (side: Side) => teams.get((side === 'A' ? match.teamA : match.teamB)!)?.tag ?? nameOf(side);
-  const myTurn = match.status === 'ready' && next !== null && (canManage || next.team === match.mySide);
+  const myTurn = match.status === 'ready' && next !== null && (canJudge || next.team === match.mySide);
   const send = (move: string) => change('POST', `${path}/veto`, { step, move });
   const undo = (keep: number) => change('POST', `${path}/veto/undo`, { step, keep });
 
@@ -59,13 +59,13 @@ export function VetoPanel({ match, veto, path, names, canManage, busy, change }:
       )}
       {myTurn && next.type !== 'side' && (
         <button disabled={busy || !picked} onClick={() => send(picked)}>
-          {next.type === 'ban' ? 'Zbanuj' : 'Wybierz'} {picked || 'mapę'}{canManage && ` za ${nameOf(next.team)}`}
+          {next.type === 'ban' ? 'Zbanuj' : 'Wybierz'} {picked || 'mapę'}{canJudge && ` za ${nameOf(next.team)}`}
         </button>
       )}
       {myTurn && next.type === 'side' && (
         <div className="map-row">
           {(['CT', 'T'] satisfies StartingSide[]).map((side) => (
-            <button key={side} disabled={busy} onClick={() => send(side)}>Start w {side}{canManage && ` za ${nameOf(next.team)}`}</button>
+            <button key={side} disabled={busy} onClick={() => send(side)}>Start w {side}{canJudge && ` za ${nameOf(next.team)}`}</button>
           ))}
         </div>
       )}
@@ -84,7 +84,7 @@ export function VetoPanel({ match, veto, path, names, canManage, busy, change }:
           Bany: {steps.filter((entry) => entry.type === 'ban').map((entry) => `${entry.map} (${tagOf(entry.team)})`).join(', ')}
         </p>
       )}
-      {canManage && match.status === 'ready' && step > 0 && (
+      {canJudge && match.status === 'ready' && step > 0 && (
         <div className="map-row">
           <button className="quiet" disabled={busy} onClick={() => undo(step - 1)}>Cofnij ostatni ruch</button>
           <button className="quiet danger" disabled={busy} onClick={() => window.confirm('Zacząć veto tego meczu od nowa?') && undo(0)}>Veto od nowa</button>

@@ -39,6 +39,7 @@ export function OverviewTab(props: PlayProps) {
           {tournament.mapPool && <><dt>Pula map</dt><dd>{tournament.mapPool.join(', ')}</dd></>}
           <dt>Drużyny</dt><dd>{tournament.acceptedTeams} z {tournament.maxTeams}</dd>
           <dt>Organizator</dt><dd>{tournament.organizer}</dd>
+          {tournament.judges.length > 0 && <><dt>Sędziowie</dt><dd>{tournament.judges.map((judge) => judge.nick).join(', ')}</dd></>}
         </dl>
       </section>
     </>

@@ -3,7 +3,7 @@ import { rows, run, transaction } from './db.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
 
-const NICK = 'Usunięty gracz';
+export const DELETED_NICK = 'Usunięty gracz';
 const NOTE = 'Uwaga usunięta razem z kontem.';
 
 const conflict = (code: string, message: string) => new HttpError(409, code, message);
@@ -66,6 +66,8 @@ export async function deleteAccount(db: Db, userId: number): Promise<void> {
       UPDATE audit_log SET details = JSON_REPLACE(details, '$.note', ?)
       WHERE actor_id = ? AND action = 'dispute'`, [NOTE, userId]);
 
+    await run(tx, 'DELETE FROM tournament_judges WHERE user_id = ?', [userId]);
+    // Obowiązujący ban zostaje celowo, bo inaczej wystarczyłoby założyć konto od nowa.
     await run(tx, 'DELETE FROM sessions WHERE user_id = ?', [userId]);
     const { affectedRows } = await run(tx, `
       DELETE FROM users WHERE id = ?
@@ -77,8 +79,8 @@ export async function deleteAccount(db: Db, userId: number): Promise<void> {
     if (affectedRows === 0) {
       // Zastępczy identyfikator nie jest liczbą, więc nie pasuje do żadnego konta Steam.
       await run(tx, `
-        UPDATE users SET steam_id = ?, nick = ?, avatar = NULL, is_organizer = FALSE WHERE id = ?`,
-      [`x${String(userId).padStart(16, '0')}`, NICK, userId]);
+        UPDATE users SET steam_id = ?, nick = ?, avatar = NULL, is_organizer = FALSE, is_admin = FALSE WHERE id = ?`,
+      [`x${String(userId).padStart(16, '0')}`, DELETED_NICK, userId]);
     }
   });
 }
