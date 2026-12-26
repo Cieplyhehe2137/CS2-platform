@@ -866,4 +866,79 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     const nicks = await rows<{ nick: string }>(db, 'SELECT nick FROM users ORDER BY id');
     assert.deepEqual(nicks.map(({ nick }) => nick.replace(/[12]{2}$/, '!')), ['pierwszy!', 'drugi!']);
   });
+
+  const removeAccount = (cookie: string) => call(cookie, 'DELETE', '/auth/account');
+
+  test('usunięcie konta bez historii kasuje je w całości, a kapitan musi oddać opaskę', async () => {
+    const { captain, others, path } = await teamWith(2);
+    assert.equal(await code(removeAccount('')), '401 NOT_LOGGED_IN');
+    assert.equal(await code(removeAccount(captain.cookie)), '409 CAPTAIN_OF_TEAM');
+    assert.equal((await removeAccount(others[0]!.cookie)).status, 204);
+    assert.equal((await call<Session>(others[0]!.cookie, 'GET', '/session')).body.user, null);
+    assert.equal((await call<Team>('', 'GET', path)).body.members.length, 1);
+    assert.equal((await removeAccount(captain.cookie)).status, 204);
+    assert.equal(await code(call('', 'GET', path)), '404 NOT_FOUND');
+    assert.deepEqual(await rows(db, 'SELECT id FROM users'), []);
+  });
+
+  test('usunięcie konta przed startem zwalnia skład i zgłoszenie', async () => {
+    const { owner, path } = await published();
+    assert.equal(await code(removeAccount(owner.cookie)), '409 ORGANIZES_TOURNAMENT');
+    const team = await squad('Wilki');
+    await register(path, team);
+    const roster = async () => (await call<Tournament>(owner.cookie, 'GET', path)).body.registrations.map((entry) => entry.players.length);
+    const member = await user('Wilki-1');
+    assert.equal((await removeAccount(member.cookie)).status, 204);
+    assert.deepEqual(await roster(), [4]);
+    await run(db, 'DELETE FROM team_members WHERE team_id = ? AND user_id <> ?', [team.teamId, team.id]);
+    assert.equal((await removeAccount(team.cookie)).status, 204);
+    assert.deepEqual(await roster(), []);
+    assert.deepEqual(await rows(db, 'SELECT id FROM teams'), []);
+    assert.equal((await call(owner.cookie, 'DELETE', path)).status, 204);
+    await call(owner.cookie, 'POST', '/tournaments', settings());
+    assert.equal((await removeAccount(owner.cookie)).status, 204);
+    assert.deepEqual(await rows(db, 'SELECT id FROM tournaments'), []);
+  });
+
+  test('usunięcie konta po meczach zostawia wyniki, ale żadnych danych gracza', async () => {
+    const { owner, path } = await published(bracket(4));
+    const teams: Squad[] = [];
+    for (const name of ['Alfa', 'Beta', 'Gama', 'Delta']) {
+      const team = await squad(name);
+      const id = idOf((await register(path, team)).body, team);
+      await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
+      teams.push(team);
+    }
+    const started = (await call<Tournament>(owner.cookie, 'POST', `${path}/start`)).body;
+    const match = started.play[0]!.matches[0]!;
+    const squadOf = (id: number | null) =>
+      teams.find((team) => team.teamId === started.registrations.find((entry) => entry.id === id)!.team.id)!;
+    const [reporter, rival] = [squadOf(match.teamA), squadOf(match.teamB)];
+    const at = `${path}/stages/1/matches/${match.key}`;
+    const maps = { maps: [{ map: 'Nuke', a: 13, b: 5 }] };
+    assert.ok((await call(reporter.cookie, 'POST', `${at}/reports`, maps)).status < 300);
+    const seen = (await call<Tournament>(rival.cookie, 'GET', path)).body.play[0]!.matches[0]!;
+    assert.ok((await call(rival.cookie, 'POST', `${at}/dispute`, { reportId: seen.report!.id, note: 'Dzwoń: 500 600 700' })).status < 300);
+    await call(owner.cookie, 'PUT', `${at}/result`, maps);
+    const before = (await call<Tournament>('', 'GET', path)).body;
+
+    const [{ steamId }] = await rows<{ steamId: string }>(db, 'SELECT steam_id AS steamId FROM users WHERE id = ?', [rival.id]) as [{ steamId: string }];
+    const [{ inviteToken }] = await rows<{ inviteToken: string }>(db, 'SELECT invite_token AS inviteToken FROM teams WHERE id = ?', [rival.teamId]) as [{ inviteToken: string }];
+    await run(db, 'DELETE FROM team_members WHERE team_id = ? AND user_id <> ?', [rival.teamId, rival.id]);
+    assert.equal((await removeAccount(rival.cookie)).status, 204);
+
+    const { name: rivalName } = (await call<Team>('', 'GET', `/teams/${rival.teamId}`)).body;
+    const after = (await call<Tournament>('', 'GET', path)).body;
+    assert.deepEqual(after.play, before.play);
+    const { players } = after.registrations.find((entry) => entry.id === match.teamB)!;
+    assert.deepEqual([players.length, players.find((player) => player.id === rival.id)!.nick], [5, 'Usunięty gracz']);
+    // Cała baza, żeby nowa tabela z danymi gracza też tu wpadła.
+    const tables = await rows<{ name: string }>(db, 'SELECT table_name AS name FROM information_schema.tables WHERE table_schema = DATABASE()');
+    const dump = JSON.stringify(await Promise.all(tables.map(({ name }) => rows(db, `SELECT * FROM ${name}`))));
+    for (const trace of [steamId, `${rivalName}-kapitan`, '500 600 700']) {
+      assert.ok(!dump.includes(trace), trace);
+    }
+    assert.equal(await code(call('', 'GET', `/invites/${inviteToken}`)), '404 INVITE_NOT_FOUND');
+    assert.equal((await call(owner.cookie, 'GET', `${path}/history`)).status, 200);
+  });
 });

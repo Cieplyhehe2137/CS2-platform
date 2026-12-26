@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import type { CookieOptions, Request, Response } from 'express';
+import { deleteAccount } from './account.ts';
 import type { Config } from './config.ts';
 import { rows, run } from './db.ts';
 import type { Db } from './db.ts';
@@ -102,6 +103,11 @@ export function authRouter(db: Db, config: Config, fetchFn: typeof fetch): Route
   router.post('/logout', async (req, res) => {
     const token = readCookie(req, SESSION_COOKIE);
     if (token) await run(db, 'DELETE FROM sessions WHERE token_hash = ?', [hash(token)]);
+    res.clearCookie(SESSION_COOKIE, cookie).status(204).end();
+  });
+
+  router.delete('/account', async (req, res) => {
+    await deleteAccount(db, (await requireUser(db, req)).id);
     res.clearCookie(SESSION_COOKIE, cookie).status(204).end();
   });
 

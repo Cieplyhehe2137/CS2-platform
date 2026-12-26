@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Route, Routes } from 'react-router-dom';
 import type { Session } from '../../src/shared/api.ts';
+import { AccountPage } from './AccountPage.tsx';
 import { api, messageOf } from './api.ts';
 import { Home } from './Home.tsx';
 import { InvitePage } from './InvitePage.tsx';
+import { PrivacyPage } from './PrivacyPage.tsx';
 import { Avatar, SessionContext } from './session.tsx';
 import { TeamPage } from './TeamPage.tsx';
 import { NewTournamentPage, TournamentPage } from './TournamentPage.tsx';
@@ -40,8 +42,10 @@ export function App() {
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="28" height="28" />Do Trzynastu</Link>
         {session.user && (
           <div className="row">
-            <Avatar src={session.user.avatar} name={session.user.nick} />
-            <span className="nick">{session.user.nick}</span>
+            <Link to="/konto" className="row account" title="Twoje konto">
+              <Avatar src={session.user.avatar} name={session.user.nick} />
+              <span className="nick">{session.user.nick}</span>
+            </Link>
             <button className="quiet" onClick={logOut}>Wyloguj</button>
           </div>
         )}
@@ -53,9 +57,12 @@ export function App() {
           <Route path="/dolacz/:token" element={<InvitePage />} />
           <Route path="/turnieje/:slug/:tab?" element={<TournamentPage />} />
           <Route path="/nowy-turniej" element={<NewTournamentPage />} />
+          <Route path="/konto" element={<AccountPage />} />
+          <Route path="/prywatnosc" element={<PrivacyPage />} />
           <Route path="*" element={<><h1>Nie ma takiej strony</h1><Link to="/">Wróć na stronę główną</Link></>} />
         </Routes>
       </main>
+      <footer><Link to="/prywatnosc">Polityka prywatności</Link></footer>
     </SessionContext>
   );
 }
