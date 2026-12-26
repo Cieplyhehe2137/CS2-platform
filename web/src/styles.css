@@ -55,3 +55,31 @@ textarea { resize: vertical; }
 .small { font-size: .875rem; }
 .seed { width: 1.5em; text-align: right; font-variant-numeric: tabular-nums; }
 .end { margin-left: auto; }
+.match { background: var(--surface); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.match summary { cursor: pointer; list-style-position: outside; }
+.match summary::-webkit-details-marker { display: none; }
+.match summary { list-style: none; }
+.match .side { display: flex; justify-content: space-between; gap: 12px; }
+.match .side.winner { font-weight: 700; }
+.match .side.loser { color: var(--muted); }
+.match .body { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; display: grid; gap: 12px; justify-items: start; }
+.match .body > *, .match form { min-width: 0; max-width: 100%; }
+.match p { margin: 0; }
+.match form { display: grid; gap: 10px; justify-items: start; width: 100%; }
+.match form > label { width: 100%; }
+section > details { margin-top: 12px; }
+.matches { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; align-items: start; }
+.bracket { display: flex; gap: 20px; overflow-x: auto; padding-bottom: 8px; }
+.bracket > div { flex: 1 0 230px; display: flex; flex-direction: column; }
+.column { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 12px; }
+h3 { font-size: 1rem; margin: 20px 0 8px; }
+.map-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.map-row input[type="number"] { width: 64px; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 400; font-size: .875rem; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.attention { border: 1px solid var(--accent); }

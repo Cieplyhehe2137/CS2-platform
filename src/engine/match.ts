@@ -5,6 +5,8 @@ export type BestOf = 1 | 3;
 export interface MapScore {
   a: number;
   b: number;
+  /** Etykieta dla ludzi; silnik jej nie używa. */
+  map?: string;
 }
 
 export type MatchResult =

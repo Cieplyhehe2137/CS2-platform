@@ -7,6 +7,7 @@ import { authRouter, currentUser } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
+import { playRouter } from './play.ts';
 import { teamsOf, teamsRouter } from './teams.ts';
 import { tournamentsRouter } from './tournaments.ts';
 
@@ -46,6 +47,7 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
   app.use('/api/auth', authRouter(db, config, fetchFn));
   app.use('/api', teamsRouter(db));
   app.use('/api', tournamentsRouter(db));
+  app.use('/api', playRouter(db));
   app.use('/api', () => {
     throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiego adresu.');
   });

@@ -1,7 +1,7 @@
 # Platforma turniejowa (nazwa robocza)
 
-Gotowe: silnik drabinek, baza, logowanie przez Steam, drużyny, turnieje i zapisy.
-Turnieju nie da się jeszcze wystartować: mecze i wyniki to kolejny etap.
+Gotowe: silnik drabinek, logowanie przez Steam, drużyny, zapisy, mecze, wyniki i spory.
+Da się przeprowadzić cały turniej. Dopracowana strona publiczna to kolejny etap.
 
 - `src/engine` - silnik: czyste funkcje bez bazy, sieci i wiedzy o CS2
 - `src/server` - API (Express, MySQL 8), `migrations` - schemat bazy
@@ -48,6 +48,17 @@ razem kasują bazę z `TEST_DATABASE_URL`; bez tej zmiennej są pomijane.
 - Gracz może być w turnieju tylko w jednej drużynie. Pilnuje tego też klucz w bazie.
 - Odrzucenie zgłoszenia zwalnia graczy. Tylko organizator może je potem przywrócić.
 
+## Mecze i wyniki
+
+- `stages.state` przechowuje stan silnika. Nie zmieniaj go ręcznie w bazie.
+- Wynik zgłasza jeden kapitan, a drugi potwierdza albo zgłasza spór. Organizator może
+  w każdej chwili wpisać wynik, walkower albo korektę.
+- Zgłoszenie wyniku oznacza, że mecz ruszył, więc blokuje korekty meczów, od których zależy.
+- Zmiana awansujących ze Swiss kasuje playoffy, w których nic jeszcze nie zagrano.
+- Po starcie nie da się zmienić formatu, drużyn ani składów.
+- Zasady CS2 (możliwe wyniki, lista map) są w `src/shared/cs2.ts`.
+- `audit_log` zapisuje start, rundy, wyniki, spory, resety i wycofania.
+
 ## Na serwerze
 
 `npm run build`, `npm run migrate`, `npm start`. Serwer podaje stronę i API spod jednego
@@ -73,5 +84,5 @@ z nim rozjechać. Każda operacja zwraca nowy stan albo rzuca `EngineError` z ko
   ułożyć od nowa.
 - Gdy wycofały się obie drużyny, mecz przegrywa ta, która zrobiła to pierwsza.
 - Silnik nie blokuje korekty w Swiss po utworzeniu playoffów. Przed zapisem
-  warstwa wyżej musi sprawdzić `playoffsMatchSwiss`.
-- Wynik mapy musi być rozstrzygnięty, ale silnik nie sprawdza zasad CS2 (np. 13 rund).
+  warstwa wyżej musi sprawdzić `playoffsMatchSwiss` (robi to `saveState`).
+- Wynik mapy musi być rozstrzygnięty. Zasady CS2 sprawdza API, nie silnik.

@@ -6,62 +6,15 @@ import type { BestOf } from '../engine/index.ts';
 import { MAX_PLAYERS } from '../shared/api.ts';
 import type { MemberRole } from '../shared/api.ts';
 import { allowsTeamCount } from '../shared/tournament.ts';
-import type {
-  Registration, RegistrationStatus, StageConfig, Tournament, TournamentStatus, TournamentSummary,
-} from '../shared/tournament.ts';
+import type { StageConfig } from '../shared/tournament.ts';
 import { currentUser, requireUser } from './auth.ts';
-import type { User } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
-import type { Db, Queryable } from './db.ts';
-import { HttpError, idParam, textField, titleField } from './http.ts';
-import { SELECT_TEAM, summary as teamSummary } from './teams.ts';
-import type { TeamRow } from './teams.ts';
+import type { Db } from './db.ts';
+import { dateValue, HttpError, textField, titleField } from './http.ts';
+import { invalid, SELECT_TOURNAMENT, slugParam, summary, tournamentAccess } from './tournament-access.ts';
+import type { TournamentRow } from './tournament-access.ts';
 
 const MAX_RULES = 10_000;
-
-interface TournamentRow {
-  id: number;
-  ownerId: number;
-  slug: string;
-  name: string;
-  rules: string;
-  status: TournamentStatus;
-  maxTeams: number;
-  registrationEndsAt: Date;
-  startsAt: Date;
-  registrationOpen: number;
-  acceptedTeams: number;
-  organizer: string;
-}
-
-const SELECT_TOURNAMENT = `
-  SELECT t.id, t.owner_id AS ownerId, t.slug, t.name, t.rules, t.status, t.max_teams AS maxTeams,
-         t.registration_ends_at AS registrationEndsAt, t.starts_at AS startsAt,
-         t.status = 'published' AND t.registration_ends_at > UTC_TIMESTAMP() AS registrationOpen,
-         (SELECT COUNT(*) FROM registrations r
-          WHERE r.tournament_id = t.id AND r.status = 'accepted') AS acceptedTeams,
-         u.nick AS organizer
-  FROM tournaments t JOIN users u ON u.id = t.owner_id`;
-
-const invalid = (message: string) => new HttpError(400, 'INVALID_INPUT', message);
-const notFound = () => new HttpError(404, 'NOT_FOUND', 'Nie ma takiego turnieju.');
-
-const summary = (row: TournamentRow): TournamentSummary => ({
-  slug: row.slug,
-  name: row.name,
-  status: row.status,
-  registrationOpen: row.registrationOpen === 1,
-  registrationEndsAt: row.registrationEndsAt.toISOString(),
-  startsAt: row.startsAt.toISOString(),
-  maxTeams: row.maxTeams,
-  acceptedTeams: row.acceptedTeams,
-});
-
-function slugParam(req: Request): string {
-  const { slug } = req.params;
-  if (typeof slug !== 'string' || !/^[a-z0-9-]{1,60}$/.test(slug)) throw notFound();
-  return slug;
-}
 
 const slugify = (name: string) => name
   .toLowerCase()
@@ -99,15 +52,6 @@ function stagesField(value: unknown): StageConfig[] {
   return stages;
 }
 
-function dateField(req: Request, name: string): Date {
-  const value = textField(req, name);
-  const date = new Date(value);
-  if (!/^\d{4}-\d\d-\d\dT.+Z$/.test(value) || Number.isNaN(date.getTime())) {
-    throw invalid('Podaj poprawną datę.');
-  }
-  return date;
-}
-
 function settings(req: Request) {
   const name = titleField(req, 'name', 60);
   const rules = textField(req, 'rules');
@@ -117,8 +61,8 @@ function settings(req: Request) {
   if (typeof maxTeams !== 'number' || !allowsTeamCount(stages, maxTeams)) {
     throw invalid('Ten format nie obsługuje takiej liczby drużyn.');
   }
-  const registrationEndsAt = dateField(req, 'registrationEndsAt');
-  const startsAt = dateField(req, 'startsAt');
+  const registrationEndsAt = dateValue(req.body.registrationEndsAt);
+  const startsAt = dateValue(req.body.startsAt);
   if (registrationEndsAt > startsAt) throw invalid('Zapisy muszą się skończyć przed startem turnieju.');
   return { name, rules, stages, maxTeams, registrationEndsAt, startsAt };
 }
@@ -156,91 +100,7 @@ async function copyRoster(tx: PoolConnection, tournamentId: number, registration
 
 export function tournamentsRouter(db: Db): Router {
   const router = Router();
-
-  async function find(source: Queryable, slug: string, viewer: User | null): Promise<TournamentRow> {
-    const [row] = await rows<TournamentRow>(source, `${SELECT_TOURNAMENT} WHERE t.slug = ?`, [slug]);
-    if (!row || (row.status === 'draft' && row.ownerId !== viewer?.id)) throw notFound();
-    return row;
-  }
-
-  async function show(slug: string, viewer: User | null): Promise<Tournament> {
-    const row = await find(db, slug, viewer);
-    const canManage = row.ownerId === viewer?.id;
-    const [stages, registrations, teams, players] = await Promise.all([
-      rows<{ format: string; config: object }>(db,
-        'SELECT format, config FROM stages WHERE tournament_id = ? ORDER BY position', [row.id]),
-      rows<{ id: number; teamId: number; status: RegistrationStatus }>(db, `
-        SELECT id, team_id AS teamId, status FROM registrations WHERE tournament_id = ?
-        ORDER BY status = 'accepted' DESC, seed, id`, [row.id]),
-      rows<TeamRow>(db, `${SELECT_TEAM} JOIN registrations r ON r.team_id = t.id WHERE r.tournament_id = ?`, [row.id]),
-      rows<{ registrationId: number; id: number; nick: string; role: MemberRole }>(db, `
-        SELECT p.registration_id AS registrationId, u.id, u.nick, p.role
-        FROM registration_players p JOIN users u ON u.id = p.user_id
-        WHERE p.tournament_id = ? ORDER BY p.role, u.nick`, [row.id]),
-    ]);
-    const teamById = new Map(teams.map((team) => [team.id, team]));
-    return {
-      ...summary(row),
-      rules: row.rules,
-      organizer: row.organizer,
-      canManage,
-      stages: stages.map(({ format, config }) => ({ format, ...config }) as StageConfig),
-      registrations: registrations.flatMap(({ id, teamId, status }): Registration[] => {
-        const team = teamById.get(teamId);
-        if (!team) return [];
-        const mine = team.captainId === viewer?.id;
-        if (status !== 'accepted' && !canManage && !mine) return [];
-        return [{
-          id,
-          team: teamSummary(team),
-          status,
-          mine,
-          players: players
-            .filter((player) => player.registrationId === id)
-            .map(({ registrationId: _, ...player }) => player),
-        }];
-      }),
-    };
-  }
-
-  /** Blokuje turniej, więc zapisy i decyzje organizatora idą po kolei. Tylko przed startem. */
-  async function edit(
-    req: Request,
-    access: 'owner' | 'anyone',
-    work: (tx: PoolConnection, tournament: TournamentRow, user: User) => Promise<void>,
-  ): Promise<Tournament> {
-    const user = await requireUser(db, req);
-    const slug = slugParam(req);
-    await transaction(db, async (tx) => {
-      await rows(tx, 'SELECT id FROM tournaments WHERE slug = ? FOR UPDATE', [slug]);
-      const tournament = await find(tx, slug, user);
-      if (access === 'owner' && tournament.ownerId !== user.id) {
-        throw new HttpError(403, 'NOT_OWNER', 'Tylko organizator tego turnieju może to zrobić.');
-      }
-      if (tournament.status !== 'draft' && tournament.status !== 'published') {
-        throw new HttpError(409, 'ALREADY_STARTED', 'Turniej już wystartował.');
-      }
-      await work(tx, tournament, user);
-    });
-    return show(slug, user);
-  }
-
-  async function findRegistration(tx: PoolConnection, req: Request, tournamentId: number) {
-    const [registration] = await rows<{
-      id: number; teamId: number; status: RegistrationStatus; captainId: number;
-    }>(tx, `
-      SELECT r.id, r.team_id AS teamId, r.status, t.captain_id AS captainId
-      FROM registrations r JOIN teams t ON t.id = r.team_id
-      WHERE r.id = ? AND r.tournament_id = ?`, [idParam(req, 'registrationId'), tournamentId]);
-    if (!registration) throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiego zgłoszenia.');
-    return registration;
-  }
-
-  const requireCaptain = (captainId: number | undefined, user: User) => {
-    if (captainId !== user.id) {
-      throw new HttpError(403, 'NOT_CAPTAIN', 'Tylko kapitan drużyny może to zrobić.');
-    }
-  };
+  const { show, edit, find, findRegistration, requireCaptain } = tournamentAccess(db);
 
   router.get('/tournaments', async (req, res) => {
     const viewer = await currentUser(db, req);

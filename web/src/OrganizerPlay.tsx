@@ -1,0 +1,184 @@
+import { useEffect, useState } from 'react';
+import type { MatchResult } from '../../src/engine/match.ts';
+import type { HistoryEntry, RoundProposalView } from '../../src/shared/play.ts';
+import { api, messageOf } from './api.ts';
+import { formatDate } from './format.ts';
+import { MatchCard } from './MatchCard.tsx';
+import type { Change } from './MatchCard.tsx';
+import { teamNames } from './PlaySection.tsx';
+import type { PlayProps } from './PlaySection.tsx';
+
+type NameOf = (team: number | null) => string;
+
+export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
+  const nameOf = teamNames(tournament);
+  const { proposal, playoffSeeds } = tournament;
+  const reported = tournament.play.flatMap((stage) => stage.matches
+    .filter((match) => match.report)
+    .map((match) => ({ stage: stage.position, match })))
+    .sort((a, b) => Number(b.match.report!.disputed) - Number(a.match.report!.disputed));
+  const teams = tournament.registrations.filter((entry) => entry.status === 'accepted');
+
+  return (
+    <section>
+      <h2>Panel organizatora</h2>
+      {proposal && (
+        <RoundEditor key={JSON.stringify(proposal)} proposal={proposal} standings={tournament.play[0]!.standings}
+          nameOf={nameOf} busy={busy} change={change} />
+      )}
+      {playoffSeeds && <PlayoffEditor key={playoffSeeds.join()} seeds={playoffSeeds} nameOf={nameOf} busy={busy} change={change} />}
+      {reported.length > 0 && (
+        <>
+          <h3>Zgłoszone wyniki</h3>
+          <div className="matches">
+            {reported.map(({ stage, match }) => (
+              <MatchCard key={`${stage}/${match.key}/${match.report!.id}`} stage={stage} match={match} nameOf={nameOf} canManage busy={busy} change={change} open={match.report!.disputed} />
+            ))}
+          </div>
+        </>
+      )}
+      {!proposal && !playoffSeeds && reported.length === 0 && (
+        <p className="muted">Nic nie czeka na Twoją decyzję. Wyniki i terminy zmienisz po kliknięciu meczu.</p>
+      )}
+      <details>
+        <summary>Wycofanie drużyny</summary>
+        <p className="muted">Wycofana drużyna przegrywa nierozegrane mecze walkowerem. Rozegrane zostają bez zmian.</p>
+        <ul className="list">
+          {teams.map((entry) => (
+            <li key={entry.id} className="row">
+              <span className="nick grow">{entry.team.name}</span>
+              <button className={entry.withdrawn ? 'quiet' : 'quiet danger'} disabled={busy}
+                onClick={() => window.confirm(entry.withdrawn ? `Przywrócić drużynę ${entry.team.name}?` : `Wycofać drużynę ${entry.team.name}?`)
+                  && change('PUT', `/registrations/${entry.id}/withdrawal`, { withdrawn: !entry.withdrawn })}>
+                {entry.withdrawn ? 'Przywróć' : 'Wycofaj'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <History tournament={tournament} />
+    </section>
+  );
+}
+
+function RoundEditor({ proposal, standings, nameOf, busy, change }: {
+  proposal: RoundProposalView;
+  standings: { team: number; wins: number; losses: number }[];
+  nameOf: NameOf;
+  busy: boolean;
+  change: Change;
+}) {
+  const [pairs, setPairs] = useState(proposal.pairs);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [time, setTime] = useState('');
+  const record = (team: number) => {
+    const row = standings.find((entry) => entry.team === team)!;
+    return `${row.wins}:${row.losses}`;
+  };
+  const pick = (team: number) => {
+    if (picked === null || picked === team) return setPicked(picked === team ? null : team);
+    const swap = (entry: number) => (entry === picked ? team : entry === team ? picked : entry);
+    setPairs(pairs.map(([a, b]) => [swap(a), swap(b)]));
+    setPicked(null);
+  };
+  const button = (team: number) => (
+    <button className="quiet" aria-pressed={picked === team} onClick={() => pick(team)}
+      disabled={picked !== null && record(picked) !== record(team)}>
+      {nameOf(team)}
+    </button>
+  );
+  return (
+    <div className="card">
+      <strong>Pary rundy {proposal.round}</strong>
+      <p className="muted small">Kliknij dwie drużyny z tym samym bilansem, żeby zamienić je miejscami.</p>
+      {proposal.rematches.length > 0 && (
+        <p>Nie dało się uniknąć powtórki: {proposal.rematches.map(([a, b]) => `${nameOf(a)} - ${nameOf(b)}`).join(', ')}.</p>
+      )}
+      <div>
+        {pairs.map(([a, b], index) => (
+          <div className="pair" key={index}><span className="muted small">{record(a)}</span>{button(a)} - {button(b)}</div>
+        ))}
+      </div>
+      <label>Termin całej rundy (opcjonalnie)<input type="datetime-local" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+      <button disabled={busy} onClick={() => change('POST', '/rounds', { pairs, scheduledAt: time ? new Date(time).toISOString() : null })}>
+        Zatwierdź i opublikuj rundę
+      </button>
+    </div>
+  );
+}
+
+function PlayoffEditor({ seeds, nameOf, busy, change }: { seeds: number[]; nameOf: NameOf; busy: boolean; change: Change }) {
+  const [order, setOrder] = useState(seeds);
+  const move = (index: number, step: number) => {
+    const next = [...order];
+    [next[index], next[index + step]] = [next[index + step]!, next[index]!];
+    setOrder(next);
+  };
+  return (
+    <div className="card">
+      <strong>Rozstawienie playoffów</strong>
+      <p className="muted small">Kolejność wynika z tabeli Swiss. Numer 1 zaczyna z najniżej rozstawionym.</p>
+      <ol>
+        {order.map((team, index) => (
+          <li key={team} className="pair">
+            <span className="seed muted">{index + 1}</span>
+            <button className="quiet" aria-label={`${nameOf(team)}: wyżej`} disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
+            <button className="quiet" aria-label={`${nameOf(team)}: niżej`} disabled={index === order.length - 1} onClick={() => move(index, 1)}>↓</button>
+            {nameOf(team)}
+          </li>
+        ))}
+      </ol>
+      <button disabled={busy} onClick={() => change('POST', '/playoffs', { registrationIds: order })}>Rozpocznij playoffy</button>
+    </div>
+  );
+}
+
+const ACTIONS: Record<string, string> = {
+  start: 'Start turnieju',
+  publish_round: 'Opublikowanie rundy',
+  start_playoffs: 'Start playoffów',
+  report: 'Zgłoszenie wyniku',
+  confirm: 'Potwierdzenie wyniku',
+  dispute: 'Spór',
+  result: 'Decyzja organizatora',
+  reset: 'Reset meczu',
+  withdraw: 'Wycofanie drużyny',
+  restore: 'Przywrócenie drużyny',
+};
+
+const describe = (result: MatchResult | null | undefined, teams: string[]) =>
+  !result ? '' : result.kind === 'walkover'
+    ? `walkower dla ${teams[result.winner === 'A' ? 0 : 1]}`
+    : result.maps.map((map) => `${map.map} ${map.a}:${map.b}`).join(', ');
+
+function History({ tournament }: { tournament: PlayProps['tournament'] }) {
+  const [open, setOpen] = useState(false);
+  const [entries, setEntries] = useState<HistoryEntry[]>([]);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    api<HistoryEntry[]>('GET', `/tournaments/${tournament.slug}/history`).then(
+      (found) => { setEntries(found); setError(''); },
+      (cause) => setError(messageOf(cause)),
+    );
+  }, [open, tournament]);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Historia zmian</summary>
+      {error && <p className="error" role="alert">{error}</p>}
+      <ul className="list small">
+        {entries.map(({ id, actor, action, details, createdAt }) => {
+          const teams = details.teams ?? [];
+          const change = [describe(details.before, teams), describe(details.after, teams)].filter(Boolean).join(' → ');
+          return (
+            <li key={id}>
+              <span className="muted">{formatDate(createdAt)} · {actor}</span><br />
+              {[ACTIONS[action] ?? action, details.round && `runda ${details.round}`, teams.join(' - '), change, details.note]
+                .filter(Boolean).join(' · ')}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}

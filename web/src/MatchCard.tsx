@@ -1,0 +1,187 @@
+import { useState } from 'react';
+import type { FormEvent } from 'react';
+import type { BestOf, MatchResult, Side } from '../../src/engine/match.ts';
+import { MAPS } from '../../src/shared/cs2.ts';
+import type { MatchView } from '../../src/shared/play.ts';
+import { formatDate, toLocalInput } from './format.ts';
+
+/** Wysyła zmianę i zwraca, czy się udała. */
+export type Change = (method: string, suffix: string, body?: object) => Promise<boolean>;
+
+export interface MatchCardProps {
+  stage: number;
+  match: MatchView;
+  nameOf: (team: number | null) => string;
+  canManage: boolean;
+  busy: boolean;
+  change: Change;
+  open?: boolean;
+}
+
+function score(result: MatchResult | null, side: Side): string {
+  if (!result) return '';
+  if (result.kind === 'walkover') return result.winner === side ? 'wo.' : '';
+  const own = side === 'A' ? 'a' : 'b';
+  const other = side === 'A' ? 'b' : 'a';
+  const [only] = result.maps;
+  if (result.maps.length === 1 && only) return String(only[own]);
+  return String(result.maps.filter((map) => map[own] > map[other]).length);
+}
+
+function Maps({ result, names }: { result: MatchResult; names: [string, string] }) {
+  if (result.kind === 'walkover') return <p>Walkower dla: {names[result.winner === 'A' ? 0 : 1]}</p>;
+  return <div>{result.maps.map((map, index) => <div key={index}>{map.map ?? `Mapa ${index + 1}`} {map.a}:{map.b}</div>)}</div>;
+}
+
+function ResultForm({ bestOf, initial, names, label, busy, onSubmit }: {
+  bestOf: BestOf;
+  /** Wynik, od którego zaczyna się edycja. */
+  initial: MatchResult | null;
+  names: [string, string];
+  label: string;
+  busy: boolean;
+  onSubmit: (maps: object[]) => void;
+}) {
+  const [maps, setMaps] = useState(() => Array.from({ length: bestOf }, (_, index) => {
+    const saved = initial?.kind === 'played' ? initial.maps[index] : undefined;
+    return { map: saved?.map ?? '', a: String(saved?.a ?? ''), b: String(saved?.b ?? '') };
+  }));
+  const update = (index: number, change: Partial<(typeof maps)[number]>) =>
+    setMaps(maps.map((entry, i) => (i === index ? { ...entry, ...change } : entry)));
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSubmit(maps.filter((entry) => entry.map).map(({ map, a, b }) => ({ map, a: Number(a), b: Number(b) })));
+  };
+  return (
+    <form onSubmit={submit}>
+      <p className="muted small">Najpierw rundy {names[0]}, potem {names[1]}.</p>
+      {maps.map((entry, index) => {
+        const required = index < (bestOf + 1) / 2 || entry.map !== '';
+        const rounds = (side: 'a' | 'b', name: string) => (
+          <input type="number" min={0} max={99} required={required} value={entry[side]}
+            aria-label={`Mapa ${index + 1}, rundy: ${name}`} onChange={(e) => update(index, { [side]: e.target.value })} />
+        );
+        return (
+          <div className="map-row" key={index}>
+            <select aria-label={`Mapa ${index + 1}`} required={required} value={entry.map} onChange={(e) => update(index, { map: e.target.value })}>
+              <option value="">{required ? 'Wybierz mapę' : 'Nie grano'}</option>
+              {MAPS.map((map) => <option key={map}>{map}</option>)}
+            </select>
+            {rounds('a', names[0])} : {rounds('b', names[1])}
+          </div>
+        );
+      })}
+      <button disabled={busy}>{label}</button>
+    </form>
+  );
+}
+
+function ScheduleForm({ value, busy, onSave }: {
+  value: string | null; busy: boolean; onSave: (scheduledAt: string | null) => void;
+}) {
+  const [time, setTime] = useState(value ? toLocalInput(new Date(value)) : '');
+  return (
+    <form className="map-row" onSubmit={(e) => { e.preventDefault(); onSave(time ? new Date(time).toISOString() : null); }}>
+      <label>Termin <input type="datetime-local" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+      <button className="quiet" disabled={busy}>Zapisz termin</button>
+    </form>
+  );
+}
+
+export function MatchCard({ stage, match, nameOf, canManage, busy, change, open = false }: MatchCardProps) {
+  const [disputing, setDisputing] = useState(false);
+  const [note, setNote] = useState('');
+  const names: [string, string] = [nameOf(match.teamA), nameOf(match.teamB)];
+  const path = `/stages/${stage}/matches/${match.key}`;
+  const { report, mySide, result } = match;
+  const playable = match.status === 'ready' || match.status === 'live';
+  const mine = report !== null && report.side === mySide;
+
+  const status = match.status === 'bye' ? 'Wolny los'
+    : report?.disputed ? 'Spór'
+      : report ? 'Wynik czeka na potwierdzenie'
+        : match.status === 'finished' ? (match.automatic ? 'Walkower po wycofaniu' : 'Zakończony')
+          : match.scheduledAt ? '' : match.status === 'waiting' ? 'Czeka na drużyny' : 'Termin nieustalony';
+  const side = (index: 0 | 1, team: number | null) => (
+    <div className={`side ${match.winner === null ? '' : match.winner === team ? 'winner' : 'loser'}`}>
+      <span className="nick">{match.status === 'bye' && team === null ? '-' : names[index]}</span>
+      <span>{score(result, index === 0 ? 'A' : 'B')}</span>
+    </div>
+  );
+  const head = (
+    <>
+      {side(0, match.teamA)}
+      {side(1, match.teamB)}
+      <div className="muted small">
+        {[`BO${match.bestOf}`, match.scheduledAt && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}
+      </div>
+    </>
+  );
+  const className = report && (canManage ? report.disputed : !mine && !report.disputed) ? 'match attention' : 'match';
+  const hasBody = result !== null || (playable && mySide) || (canManage && match.status !== 'bye');
+  if (!hasBody) return <div className={className}>{head}</div>;
+
+  return (
+    <details className={className} open={open}>
+      <summary>{head}</summary>
+      <div className="body">
+        {result && <Maps result={result} names={names} />}
+        {report && (
+          <div>
+            <p className="muted">Wynik zgłoszony przez {names[report.side === 'A' ? 0 : 1]}:</p>
+            <Maps result={report.result} names={names} />
+            {report.disputed && <p>Spór: {report.note}</p>}
+          </div>
+        )}
+        {mySide && report?.disputed && !canManage && <p className="muted">Wynik rozstrzygnie organizator.</p>}
+        {mySide && report && !report.disputed && !mine && (
+          <>
+            <div className="map-row">
+              <button disabled={busy} onClick={() => change('POST', `${path}/confirm`, { reportId: report.id })}>Potwierdź wynik</button>
+              <button className="quiet danger" onClick={() => setDisputing(!disputing)}>Zgłoś spór</button>
+            </div>
+            {disputing && (
+              <form onSubmit={(e) => { e.preventDefault(); void change('POST', `${path}/dispute`, { reportId: report.id, note }); }}>
+                <label>Co się nie zgadza?<textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3} required /></label>
+                <button disabled={busy}>Wyślij do organizatora</button>
+              </form>
+            )}
+          </>
+        )}
+        {mySide && playable && mine && !report?.disputed && <p className="muted">Czekamy na odpowiedź rywali. Możesz jeszcze poprawić wynik.</p>}
+        {mySide && playable && (!report || (mine && !report.disputed)) && !canManage && (
+          <ResultForm key={JSON.stringify(report?.result ?? result)} bestOf={match.bestOf} initial={report?.result ?? result} names={names} busy={busy} label={report ? 'Popraw zgłoszenie' : 'Zgłoś wynik'}
+            onSubmit={(maps) => change('POST', `${path}/reports`, { maps })} />
+        )}
+        {canManage && (
+          <>
+            {match.status !== 'finished' && (
+              <ScheduleForm key={match.scheduledAt} value={match.scheduledAt} busy={busy}
+                onSave={(scheduledAt) => change('PUT', `${path}/schedule`, { scheduledAt })} />
+            )}
+            {(playable || match.status === 'finished') && (
+              <>
+                <ResultForm key={JSON.stringify(report?.result ?? result)} bestOf={match.bestOf} initial={report?.result ?? result} names={names} busy={busy} label={result ? 'Zapisz korektę' : 'Zapisz wynik'}
+                  onSubmit={(maps) => change('PUT', `${path}/result`, { maps })} />
+                <div className="map-row">
+                  {(['A', 'B'] as const).map((winner, index) => (
+                    <button key={winner} className="quiet" disabled={busy}
+                      onClick={() => window.confirm(`Walkower dla ${names[index]}?`) && change('PUT', `${path}/result`, { walkover: winner })}>
+                      Walkower: {names[index]}
+                    </button>
+                  ))}
+                  {match.status !== 'ready' && !match.automatic && (
+                    <button className="quiet danger" disabled={busy}
+                      onClick={() => window.confirm('Skasować wynik i zgłoszenia tego meczu?') && change('POST', `${path}/reset`)}>
+                      Zresetuj mecz
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </details>
+  );
+}

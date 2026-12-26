@@ -57,7 +57,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 2);
+    assert.equal((await migrate(url!)).length, 3);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -530,5 +530,280 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await run(db, "UPDATE tournaments SET status = 'published'");
     assert.equal((await call(owner.cookie, 'DELETE', path)).status, 204);
     assert.deepEqual(await rows(db, 'SELECT * FROM registration_players'), []);
+  });
+
+  const maps = (side: 'A' | 'B', bestOf = 1) => ({
+    maps: ['Mirage', 'Nuke'].slice(0, (bestOf + 1) / 2)
+      .map((map) => (side === 'A' ? { map, a: 13, b: 7 } : { map, a: 7, b: 13 })),
+  });
+  /** Turniej z przyjętymi drużynami, już po starcie. */
+  async function running(count: number, body: TournamentSettings) {
+    const { owner, path } = await published(body);
+    const squads = new Map<number, Squad>();
+    for (let i = 1; i <= count; i++) {
+      const team = await squad(`Team${i}`);
+      const id = idOf((await register(path, team)).body, team);
+      await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
+      squads.set(id, team);
+    }
+    const act = (cookie: string, method: string, suffix: string, data?: object) =>
+      call<Tournament & { error: { code: string; message: string } }>(cookie, method, path + suffix, data);
+    const own = (method: string, suffix: string, data?: object) => act(owner.cookie, method, suffix, data);
+    const started = await own('POST', '/start');
+    assert.equal(started.status, 200);
+    const state = async () => (await own('GET', '')).body;
+    const match = async (key: string, stage = 1) =>
+      (await state()).play.find((entry) => entry.position === stage)!.matches.find((entry) => entry.key === key)!;
+    /** Kapitanowie obu stron meczu. */
+    const captains = async (key: string, stage = 1) => {
+      const { teamA, teamB } = await match(key, stage);
+      return { a: squads.get(teamA!)!.cookie, b: squads.get(teamB!)!.cookie };
+    };
+    return { owner, path, squads, act, own, state, match, captains };
+  }
+  const swissOnly = settings({ stages: [{ format: 'swiss', bestOf: 1, decidingBestOf: 1 }] });
+
+  test('start: wymaga właściwej liczby drużyn i odrzuca oczekujące', async () => {
+    const { owner, path } = await published(bracket(8));
+    const squads = [];
+    for (let i = 1; i <= 5; i++) {
+      const team = await squad(`Team${i}`);
+      squads.push(team);
+      const id = idOf((await register(path, team)).body, team);
+      if (i === 4) assert.equal(await code(call(owner.cookie, 'POST', `${path}/start`)), '409 WRONG_TEAM_COUNT');
+      if (i < 5) await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
+    }
+    assert.equal(await code(call(squads[0]!.cookie, 'POST', `${path}/start`)), '403 NOT_OWNER');
+    assert.equal(await code(call(owner.cookie, 'POST', `${path}/rounds`, { pairs: [] })), '409 NOT_STARTED');
+    const { body } = await call<Tournament>(owner.cookie, 'POST', `${path}/start`);
+    assert.equal(body.status, 'running');
+    assert.deepEqual(body.registrations.map((entry) => entry.status), ['accepted', 'accepted', 'accepted', 'accepted', 'rejected']);
+    assert.equal(body.play[0]!.matches.length, 3);
+    assert.equal(await code(call(owner.cookie, 'POST', `${path}/start`)), '409 ALREADY_STARTED');
+    assert.equal(await code(call(owner.cookie, 'PUT', path, bracket(8))), '409 ALREADY_STARTED');
+  });
+
+  test('wynik: jeden kapitan zgłasza, drugi potwierdza', async () => {
+    const { act, own, match, captains, path } = await running(4, bracket(4));
+    const { a, b } = await captains('r1m1');
+    const other = (await captains('r1m2')).a;
+    const at = '/stages/1/matches/r1m1';
+    assert.equal(await code(act(other, 'POST', `${at}/reports`, maps('A'))), '403 NOT_CAPTAIN');
+    assert.equal(await code(act('', 'POST', `${at}/reports`, maps('A'))), '401 NOT_LOGGED_IN');
+    assert.equal((await act(a, 'POST', `${at}/reports`, maps('A'))).status, 201);
+    const first = (await match('r1m1')).report!;
+    assert.deepEqual([first.side, first.disputed], ['A', false]);
+    assert.equal(await code(act(a, 'POST', `${at}/confirm`, { reportId: first.id })), '403 OWN_REPORT');
+    assert.equal(await code(act(b, 'POST', `${at}/reports`, maps('B'))), '409 ALREADY_REPORTED');
+
+    // Autor poprawia zgłoszenie, zanim rywal potwierdził starą wersję.
+    await act(a, 'POST', `${at}/reports`, { maps: [{ map: 'Nuke', a: 16, b: 14 }] });
+    assert.equal(await code(act(b, 'POST', `${at}/confirm`, { reportId: first.id })), '409 REPORT_OUTDATED');
+    const second = (await match('r1m1')).report!;
+    // Zgłoszenia nie widać postronnym.
+    for (const cookie of ['', other]) {
+      assert.equal((await act(cookie, 'GET', '')).body.play[0]!.matches[0]!.report, null);
+    }
+    assert.equal((await act(b, 'POST', `${at}/confirm`, { reportId: second.id })).status, 200);
+    const done = await match('r1m1');
+    assert.deepEqual(done.result, { kind: 'played', maps: [{ map: 'Nuke', a: 16, b: 14 }] });
+    assert.deepEqual([done.status, done.winner === done.teamA, done.report], ['finished', true, null]);
+    assert.equal(await code(act(a, 'POST', `${at}/reports`, maps('A'))), '409 INVALID_STATE');
+
+    const history = await call<{ action: string; actor: string }[]>(a, 'GET', `${path}/history`);
+    assert.equal(history.status, 403);
+    const entries = (await own('GET', '/history')).body as unknown as { action: string }[];
+    assert.deepEqual(entries.map((entry) => entry.action), ['confirm', 'report', 'report', 'start']);
+  });
+
+  test('wynik: odrzuca niemożliwe mapy i nierozstrzygnięte serie', async () => {
+    const { act, own, captains } = await running(4, settings({
+      maxTeams: 4, stages: [{ format: 'single_elimination', bestOf: 3, finalBestOf: 3, thirdPlace: false }],
+    }));
+    const { a } = await captains('r1m1');
+    const at = '/stages/1/matches/r1m1';
+    const win = { map: 'Mirage', a: 13, b: 7 };
+    const bad: object[] = [
+      { maps: [win] },
+      { maps: [win, { ...win, map: 'Nuke', a: 7, b: 13 }] },
+      { maps: [win, win] },
+      { maps: [win, { ...win, map: 'Dust 3' }] },
+      { maps: [win, { map: 'Nuke', a: 13, b: 12 }] },
+      { maps: [win, { map: 'Nuke', a: '13', b: 7 }] },
+      { maps: [win, { ...win, map: 'Nuke' }, { ...win, map: 'Train' }] },
+      { maps: [win, null] },
+      { maps: [] },
+      {},
+    ];
+    for (const body of bad) {
+      assert.equal((await act(a, 'POST', `${at}/reports`, body)).status, 400, JSON.stringify(body));
+      assert.equal((await own('PUT', `${at}/result`, body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await act(a, 'POST', `${at}/reports`, { walkover: 'A' })).status, 400);
+    assert.equal(await code(own('PUT', '/stages/1/matches/r2m1/result', maps('A', 3))), '409 INVALID_STATE');
+    assert.equal(await code(own('PUT', '/stages/1/matches/r9m9/result', maps('A', 3))), '404 NOT_FOUND');
+    assert.equal(await code(own('PUT', '/stages/7/matches/r1m1/result', maps('A', 3))), '404 NOT_FOUND');
+  });
+
+  test('spór rozstrzyga organizator', async () => {
+    const { act, own, match, captains } = await running(4, bracket(4));
+    const { a, b } = await captains('r1m1');
+    const at = '/stages/1/matches/r1m1';
+    await act(a, 'POST', `${at}/reports`, maps('A'));
+    const { id } = (await match('r1m1')).report!;
+    assert.equal(await code(act(b, 'POST', `${at}/dispute`, { reportId: id, note: ' ' })), '400 INVALID_INPUT');
+    assert.equal((await act(b, 'POST', `${at}/dispute`, { reportId: id, note: 'To my wygraliśmy' })).status, 200);
+    assert.deepEqual([(await match('r1m1')).report!.disputed, (await match('r1m1')).report!.note], [true, 'To my wygraliśmy']);
+    assert.equal(await code(act(b, 'POST', `${at}/confirm`, { reportId: id })), '409 REPORT_OUTDATED');
+    assert.equal(await code(act(a, 'POST', `${at}/reports`, maps('A'))), '409 DISPUTED');
+    assert.equal(await code(act(a, 'PUT', `${at}/result`, maps('A'))), '403 NOT_OWNER');
+    assert.equal((await own('PUT', `${at}/result`, { walkover: 'B' })).status, 200);
+    const done = await match('r1m1');
+    assert.deepEqual([done.winner === done.teamB, done.report], [true, null]);
+    assert.deepEqual(await rows(db, 'SELECT status FROM result_reports'), [{ status: 'superseded' }]);
+  });
+
+  test('korekta: zgłoszony mecz zależny blokuje, reset odblokowuje', async () => {
+    const { act, own, match, captains } = await running(4, bracket(4));
+    await own('PUT', '/stages/1/matches/r1m1/result', maps('A'));
+    await own('PUT', '/stages/1/matches/r1m2/result', maps('A'));
+    const { a } = await captains('r2m1');
+    await act(a, 'POST', '/stages/1/matches/r2m1/reports', maps('A'));
+    const blocked = await own('PUT', '/stages/1/matches/r1m1/result', maps('B'));
+    assert.equal(blocked.body.error.code, 'DEPENDENT_STARTED');
+    assert.match(blocked.body.error.message, /runda 2, mecz 1/);
+    assert.equal((await own('POST', '/stages/1/matches/r2m1/reset')).status, 200);
+    assert.equal((await match('r2m1')).report, null);
+    assert.equal((await own('PUT', '/stages/1/matches/r1m1/result', maps('B'))).status, 200);
+    assert.equal((await match('r2m1')).teamA, (await match('r1m1')).teamB);
+  });
+
+  test('cały turniej: Swiss, playoffy, wycofanie, korekta i podium', async () => {
+    const { act, own, state, match, captains, path } = await running(8, settings());
+    /** Rozgrywa otwarte mecze: zgłasza kapitan A, potwierdza kapitan B. */
+    const playOpen = async (stage: number) => {
+      const open = (await state()).play.find((entry) => entry.position === stage)!.matches.filter((entry) => entry.status === 'ready');
+      for (const { key, bestOf } of open) {
+        const { a, b } = await captains(key, stage);
+        const at = `/stages/${stage}/matches/${key}`;
+        assert.equal((await act(a, 'POST', `${at}/reports`, maps('A', bestOf))).status, 201);
+        const { id } = (await match(key, stage)).report!;
+        assert.equal((await act(b, 'POST', `${at}/confirm`, { reportId: id })).status, 200);
+      }
+    };
+    const publish = async (scheduledAt: string | null = null) => {
+      const { proposal } = await state();
+      return own('POST', '/rounds', { pairs: proposal!.pairs, scheduledAt });
+    };
+
+    assert.equal((await act('', 'GET', '')).body.proposal, null);
+    const time = inDays(3);
+    assert.equal((await publish(time)).status, 200);
+    assert.equal((await match('r1m4')).scheduledAt, time);
+    assert.equal(await code(own('POST', '/rounds', { pairs: [] })), '409 INVALID_STATE');
+    await playOpen(1);
+    const mixed = (await state()).proposal!.pairs;
+    const crossed = [[mixed[0]![0], mixed[2]![0]], [mixed[0]![1], mixed[2]![1]], mixed[1], mixed[3]];
+    assert.equal(await code(own('POST', '/rounds', { pairs: crossed })), '400 INVALID_PAIRING');
+
+    // Korekta w pierwszej rundzie usuwa opublikowaną, ale nierozpoczętą drugą.
+    await publish(time);
+    await own('PUT', '/stages/1/matches/r1m1/result', maps('B'));
+    assert.equal((await state()).proposal!.round, 2);
+    assert.equal((await rows(db, "SELECT * FROM match_schedule WHERE match_key LIKE 'r2%'")).length, 0);
+    await publish();
+    await playOpen(1);
+
+    // Drużyna 1:1 wycofuje się i przegrywa decydujący mecz.
+    const quitter = (await state()).play[0]!.standings.find((row) => row.wins === 1)!.team;
+    assert.equal((await own('PUT', `/registrations/${quitter}/withdrawal`, { withdrawn: true })).status, 200);
+    await publish();
+    await playOpen(1);
+    const after = await state();
+    const row = after.play[0]!.standings.find((entry) => entry.team === quitter)!;
+    assert.deepEqual([row.wins, row.losses, row.status], [1, 2, 'eliminated']);
+    assert.equal(after.registrations.find((entry) => entry.id === quitter)!.withdrawn, true);
+    assert.equal(after.playoffSeeds!.length, 4);
+
+    assert.equal(await code(own('POST', '/playoffs', { registrationIds: [...after.playoffSeeds!.slice(1), quitter] })), '400 INVALID_CONFIG');
+    const order = after.playoffSeeds!.toReversed();
+    assert.equal((await own('POST', '/playoffs', { registrationIds: order })).status, 200);
+    assert.equal((await match('r1m1', 2)).teamA, order[0]);
+
+    // Zmiana awansujących kasuje nietknięte playoffy, a rozpoczęte ją blokują.
+    const last = (await state()).play[0]!.matches.findLast((entry) => entry.round === 3 && !entry.automatic)!;
+    const flip = (side: 'A' | 'B') => own('PUT', `/stages/1/matches/${last.key}/result`, maps(side, last.bestOf));
+    const flipped = await flip('B');
+    assert.equal(flipped.status, 200);
+    assert.equal(flipped.body.play.length, 1);
+    await flip('A');
+    await own('POST', '/playoffs', { registrationIds: (await state()).playoffSeeds });
+    await playOpen(2);
+    assert.equal(await code(flip('B')), '409 PLAYOFFS_STARTED');
+    assert.equal((await state()).status, 'running');
+    await playOpen(2);
+    const end = await state();
+    assert.equal(end.status, 'finished');
+    assert.ok(end.play[1]!.matches.every((entry) => entry.status === 'finished'));
+
+    // Po zakończeniu organizator nadal może poprawić finał.
+    assert.equal((await own('PUT', '/stages/2/matches/r2m1/result', { walkover: 'B' })).status, 200);
+    assert.equal((await own('POST', '/stages/2/matches/r2m1/reset')).body.status, 'running');
+    assert.equal((await call('', 'GET', path)).status, 200);
+  });
+
+  test('wycofanie: zamyka zgłoszony mecz i da się cofnąć', async () => {
+    const { act, own, match, captains, state } = await running(4, bracket(4));
+    const { a } = await captains('r1m1');
+    const { teamA } = await match('r1m1');
+    await act(a, 'POST', '/stages/1/matches/r1m1/reports', maps('A'));
+    const withdraw = (withdrawn: unknown) => own('PUT', `/registrations/${teamA}/withdrawal`, { withdrawn });
+    assert.equal(await code(withdraw('tak')), '400 INVALID_INPUT');
+    assert.equal(await code(act(a, 'PUT', `/registrations/${teamA}/withdrawal`, { withdrawn: true })), '403 NOT_OWNER');
+    await withdraw(true);
+    const out = await match('r1m1');
+    assert.deepEqual([out.automatic, out.winner === out.teamB, out.report], [true, true, null]);
+    assert.equal(await code(withdraw(true)), '409 INVALID_STATE');
+    await withdraw(false);
+    assert.equal((await match('r1m1')).status, 'live');
+    assert.equal((await state()).registrations.some((entry) => entry.withdrawn), false);
+    assert.equal((await act(a, 'POST', '/stages/1/matches/r1m1/reports', maps('A'))).status, 201);
+  });
+
+  test('równoczesne potwierdzenie i spór: wygrywa jedno', async () => {
+    const { act, match, captains } = await running(4, bracket(4));
+    const { a, b } = await captains('r1m1');
+    const at = '/stages/1/matches/r1m1';
+    await act(a, 'POST', `${at}/reports`, maps('A'));
+    const { id } = (await match('r1m1')).report!;
+    const results = await Promise.all([
+      act(b, 'POST', `${at}/confirm`, { reportId: id }),
+      act(b, 'POST', `${at}/dispute`, { reportId: id, note: 'nie' }),
+    ]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+  });
+
+  test('terminy: ustawia i kasuje tylko organizator; sam Swiss też się kończy', async () => {
+    const { act, own, match, captains, state } = await running(8, swissOnly);
+    while ((await state()).status !== 'finished') {
+      const { proposal } = await state();
+      assert.equal((await own('POST', '/rounds', { pairs: proposal!.pairs })).status, 200);
+      if (proposal!.round === 1) {
+        const at = '/stages/1/matches/r1m1/schedule';
+        const { a } = await captains('r1m1');
+        assert.equal(await code(act(a, 'PUT', at, { scheduledAt: inDays(1) })), '403 NOT_OWNER');
+        assert.equal(await code(own('PUT', at, { scheduledAt: 'jutro' })), '400 INVALID_INPUT');
+        const time = inDays(1);
+        await own('PUT', at, { scheduledAt: time });
+        assert.equal((await match('r1m1')).scheduledAt, time);
+        await own('PUT', at, { scheduledAt: null });
+        assert.equal((await match('r1m1')).scheduledAt, null);
+      }
+      for (const { key, status } of (await state()).play[0]!.matches) {
+        if (status === 'ready') await own('PUT', `/stages/1/matches/${key}/result`, { walkover: 'A' });
+      }
+    }
+    const end = await state();
+    assert.deepEqual([end.play[0]!.matches.length, end.proposal, end.playoffSeeds], [10, null, null]);
   });
 });

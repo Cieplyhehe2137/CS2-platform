@@ -1,0 +1,72 @@
+import type { BestOf, MatchResult, MatchStatus, Side } from '../engine/match.ts';
+import type { StageConfig } from './tournament.ts';
+
+/** Drużyny w meczach i tabeli są wskazane przez id zgłoszenia. */
+export interface MatchView {
+  key: string;
+  round: number;
+  position: number;
+  bestOf: BestOf;
+  teamA: number | null;
+  teamB: number | null;
+  status: MatchStatus;
+  result: MatchResult | null;
+  winner: number | null;
+  /** Walkower po wycofaniu drużyny. */
+  automatic: boolean;
+  scheduledAt: string | null;
+  /** Strona, której kapitanem jest oglądający. */
+  mySide: Side | null;
+  /** Zgłoszony wynik; widzą go organizator i kapitanowie meczu. */
+  report: ReportView | null;
+}
+
+export interface ReportView {
+  id: number;
+  side: Side;
+  result: MatchResult;
+  disputed: boolean;
+  note: string;
+}
+
+export interface StandingView {
+  team: number;
+  wins: number;
+  losses: number;
+  buchholz: number;
+  status: 'active' | 'advanced' | 'eliminated';
+}
+
+export interface StageView {
+  position: number;
+  format: StageConfig['format'];
+  matches: MatchView[];
+  standings: StandingView[];
+}
+
+export interface RoundProposalView {
+  round: number;
+  pairs: [number, number][];
+  rematches: [number, number][];
+}
+
+export interface HistoryEntry {
+  id: number;
+  actor: string;
+  action: string;
+  details: {
+    stage?: number;
+    match?: string;
+    round?: number;
+    teams?: string[];
+    before?: MatchResult | null;
+    after?: MatchResult | null;
+    note?: string;
+  };
+  createdAt: string;
+}
+
+export function roundName(format: StageConfig['format'], round: number, rounds: number): string {
+  if (format === 'swiss') return `Runda ${round}`;
+  return ['Finał', 'Półfinały', 'Ćwierćfinały'][rounds - round] ?? `1/${2 ** (rounds - round)} finału`;
+}

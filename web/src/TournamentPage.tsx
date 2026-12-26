@@ -6,6 +6,8 @@ import type { Registration, RegistrationStatus, Tournament } from '../../src/sha
 import { api, messageOf } from './api.ts';
 import { describeStage, formatDate, statusLabel } from './format.ts';
 import { LoginBox } from './LoginBox.tsx';
+import { OrganizerPlay } from './OrganizerPlay.tsx';
+import { PlaySection } from './PlaySection.tsx';
 import { Avatar, useSession } from './session.tsx';
 import { TournamentForm } from './TournamentForm.tsx';
 
@@ -52,13 +54,17 @@ export function TournamentPage() {
 
   if (!tournament) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">Wczytuję…</p>;
 
-  const change = async (method: string, suffix: string, body?: object) => {
+  /** Zwraca, czy się udało. */
+  const change = async (method: string, suffix: string, body?: object): Promise<boolean> => {
     setBusy(true);
     setError('');
     try {
       setTournament(await api<Tournament>(method, path + suffix, body));
+      return true;
     } catch (cause) {
       setError(messageOf(cause));
+      window.scrollTo({ top: 0 });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -87,6 +93,12 @@ export function TournamentPage() {
     [order[index], order[index + step]] = [order[index + step]!, order[index]!];
     void change('PUT', '/seeds', { registrationIds: order });
   };
+  const start = () => {
+    const question = pending.length > 0
+      ? `Wystartować turniej? Zapisy się zakończą, a oczekujące zgłoszenia (${pending.length}) zostaną odrzucone.`
+      : 'Wystartować turniej? Potem nie zmienisz formatu, drużyn ani składów.';
+    if (window.confirm(question)) void change('POST', '/start');
+  };
   const decide = (entry: Registration, status: 'accepted' | 'rejected', label: string) => {
     const save = () => {
       if (entry.status === 'accepted' && !window.confirm(`Usunąć drużynę ${entry.team.name} z listy przyjętych?`)) return;
@@ -104,6 +116,7 @@ export function TournamentPage() {
       <Avatar src={entry.team.logoUrl} name={entry.team.tag} />
       <div className="nick grow">
         <Link to={`/druzyny/${entry.team.id}`}><strong>{entry.team.name}</strong></Link>
+        {entry.withdrawn && <span className="muted small"> (wycofana)</span>}
         <div className="muted small">
           {entry.players.map((player) => player.nick + (player.role === 'substitute' ? ' (rez.)' : '')).join(', ')}
         </div>
@@ -140,8 +153,11 @@ export function TournamentPage() {
           )}
           <div className="row wrap">
             {tournament.status === 'draft' && <button disabled={busy} onClick={() => change('POST', '/publish')}>Opublikuj i otwórz zapisy</button>}
+            {tournament.status === 'published' && allowsTeamCount(tournament.stages, accepted.length) && (
+              <button disabled={busy} onClick={start}>Wystartuj turniej</button>
+            )}
             {tournament.registrationOpen && (
-              <button disabled={busy} onClick={() => window.confirm('Zamknąć zapisy teraz?') && change('POST', '/close-registration')}>Zamknij zapisy</button>
+              <button className="quiet" disabled={busy} onClick={() => window.confirm('Zamknąć zapisy teraz?') && change('POST', '/close-registration')}>Zamknij zapisy</button>
             )}
             <button className="quiet" onClick={() => setEditing(!editing)}>{editing ? 'Anuluj zmiany' : 'Zmień ustawienia'}</button>
             <button className="quiet danger" onClick={remove}>Usuń turniej</button>
@@ -163,6 +179,9 @@ export function TournamentPage() {
           )}
         </section>
       )}
+
+      {!beforeStart && canManage && <OrganizerPlay tournament={tournament} busy={busy} change={change} />}
+      {!beforeStart && <PlaySection tournament={tournament} busy={busy} change={change} />}
 
       {tournament.status !== 'draft' && beforeStart && (mine.length > 0 || tournament.registrationOpen) && (
         <section>
