@@ -16,6 +16,7 @@ import { MATCH, matchAccess, saveRoom, teamNames } from './match-access.ts';
 import type { MatchContext } from './match-access.ts';
 import { loadGames, loadStages, loadVetoes, matchesOf, openReports, saveState, updateState, vetoOf } from './play-state.ts';
 import type { StageState } from './play-state.ts';
+import { deleteStats, restoreStats, saveRoundStats } from './player-stats.ts';
 import { withRcon } from './rcon.ts';
 import type { Rcon } from './rcon.ts';
 import { invalid, tournamentAccess } from './tournament-access.ts';
@@ -161,6 +162,7 @@ export function gameServerRouter(db: Db, config: Config): Router {
           assertLoadable(context);
           const { tx, stage, match } = context;
           await run(tx, 'DELETE FROM server_matches WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
+          await deleteStats(tx, stage.id, match.id);
           id = (await run(tx, `INSERT INTO server_matches (stage_id, match_key, team_a, team_b, server_id, token_hash, maps)
             VALUES (?, ?, ?, ?, ?, ?, '[]')`,
           [stage.id, match.id, Number(match.teamA), Number(match.teamB), server.id, sha256(token)])).insertId;
@@ -220,6 +222,7 @@ export function gameServerRouter(db: Db, config: Config): Router {
         if (round !== null && game!.maps.length > 0) {
           await run(tx, 'UPDATE server_matches SET paused = TRUE, maps = ? WHERE id = ?',
             [JSON.stringify(restoreTo(game!.maps, game!.maps.length - 1, round)), game!.id]);
+          await restoreStats(tx, context.stage.id, context.match.id, game!.maps.length - 1, round);
         }
       }
       await context.log(`server_${action}`, note ? { note } : {});
@@ -353,8 +356,15 @@ export function gameEventsRouter(db: Db, config: Config): Router {
       const found = stage?.state && await vetoIn(tx, stage.state, loaded);
       if (!stage?.state || !game || !found) return;
       const { match, veto } = found;
+      const index = typeof event.map_number === 'number' ? event.map_number : -1;
+      const map = veto?.maps[index]?.map;
+      // Statystyki są tylko w `round_end`. Ostatnia runda może przyjść już po wyniku meczu.
+      if (event.event === 'round_end' && map) await saveRoundStats(tx, loaded.stageId, match, { index, name: map }, event);
       if (match.status !== 'ready' && match.status !== 'live') return;
 
+      if (event.event === 'backup_loaded' && map && Number.isInteger(event.round_number) && Number(event.round_number) >= 0) {
+        await restoreStats(tx, loaded.stageId, match.id, index, Number(event.round_number));
+      }
       const next = applyEvent(game, event);
       await run(tx, 'UPDATE server_matches SET phase = ?, paused = ?, maps = ? WHERE id = ?',
         [next.phase, next.paused, JSON.stringify(next.maps), game.id]);

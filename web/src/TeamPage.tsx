@@ -3,10 +3,13 @@ import type { ChangeEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MAX_LOGO_BYTES, MAX_PLAYERS, MAX_SUBSTITUTES } from '../../src/shared/api.ts';
 import type { MemberRole, Team, TeamMember } from '../../src/shared/api.ts';
+import type { TeamStats } from '../../src/shared/stats.ts';
 import { api, messageOf } from './api.ts';
 import { formatDate } from './format.ts';
 import { Avatar, useSession } from './session.tsx';
+import { StatsTable } from './StatsTable.tsx';
 import { TeamForm } from './TeamForm.tsx';
+import { useStats } from './useStats.ts';
 import { useTitle } from './useTitle.ts';
 
 export function TeamPage() {
@@ -125,6 +128,7 @@ export function TeamPage() {
       {error && <p className="error" role="alert">{error}</p>}
       {roster('player', 'Skład', MAX_PLAYERS)}
       {roster('substitute', 'Rezerwowi', MAX_SUBSTITUTES)}
+      <TeamStatsSection teamId={team.id} />
       {team.tournaments.length > 0 && (
         <section>
           <h2>Turnieje</h2>
@@ -168,5 +172,24 @@ export function TeamPage() {
         </button>
       )}
     </>
+  );
+}
+
+/** Suma z zakończonych turniejowych meczów na serwerze CS2; bez nich sekcji nie ma. */
+function TeamStatsSection({ teamId }: { teamId: number }) {
+  const { stats } = useStats<TeamStats>(`/teams/${teamId}/stats`);
+  if (!stats || stats.maps.length === 0) return null;
+  return (
+    <section>
+      <h2>Statystyki</h2>
+      <p className="muted">Mecze turniejowe rozegrane na serwerze CS2, także graczy, którzy odeszli już z drużyny.</p>
+      <StatsTable players={stats.players} label="Statystyki graczy drużyny" />
+      <h3>Mapy</h3>
+      <ul className="map-tiles">
+        {stats.maps.map(({ map, won, lost }) => (
+          <li key={map} className="tile"><strong>{map}</strong><span>Wygrane {won}, przegrane {lost}</span></li>
+        ))}
+      </ul>
+    </section>
   );
 }

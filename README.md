@@ -127,6 +127,20 @@ wysyła mu polecenia sędziego i sama wpisuje wynik. Działa tylko w turniejach 
 - Strona wpisuje wynik sama tylko wtedy, gdy jest pełny i możliwy, a mecz nie ma otwartego sporu.
   W innym wypadku robi to sędzia.
 
+## Statystyki
+
+Biorą się tylko z meczów na serwerze CS2. Wynik wpisany ręcznie nie ma skąd ich wziąć.
+
+- MatchZy podaje je w `round_end`, jako sumę od początku mapy. W `map_result` lista graczy jest zawsze pusta.
+  Boty nie trafiają na listę, więc mecz z botami nie ma statystyk.
+- `map_stats.rounds` trzyma stan po każdej rundzie, żeby cofnięcie mapy cofnęło też statystyki.
+  `map_stats.players` to gotowa suma, z której czytają strony.
+- Kto wyszedł z serwera, znika z następnych zdarzeń. Zostaje mu ostatni znany stan i liczba rund, na których był.
+- Do rankingu wchodzą tylko zakończone mecze i tylko mapy, których wynik zgadza się z oficjalnym.
+  Gdy sędzia poprawi wynik mapy, jej statystyki przestają się liczyć.
+- Rating to publiczny wzór HLTV 1.0 (`src/shared/stats.ts`). Nowszych wersji nie da się policzyć:
+  ich wzory nie są jawne, a MatchZy 0.9.3 nie liczy KAST ani pierwszych zabójstw.
+
 ## Wygląd
 
 - Kolory, promienie i czcionka (Inter) są przepisane z pickembot.pl na początek

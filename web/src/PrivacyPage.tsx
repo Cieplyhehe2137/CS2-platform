@@ -37,7 +37,7 @@ export function PrivacyPage() {
       <h2>Kto jeszcze ma do nich dostęp</h2>
       <ul>
         <li>Hosting: <Detail of="hosting" missing="nazwa firmy hostingowej" />.</li>
-        <li>Serwer CS2, na którym grasz mecz: dostaje od nas SteamID graczy obu drużyn, organizatora i sędziów, żeby wpuścić właściwe osoby. Odsyła nam wynik.</li>
+        <li>Serwer CS2, na którym grasz mecz: dostaje od nas SteamID graczy obu drużyn, organizatora i sędziów, żeby wpuścić właściwe osoby. Odsyła nam wynik i statystyki graczy (np. zabójstwa, śmierci i obrażenia), które pokazujemy publicznie.</li>
         <li>Valve (Steam): logowanie odbywa się na stronie Steam, a avatary wczytują się z jego serwerów. Valve dostaje wtedy Twój adres IP. To firma z USA, z <a href="https://store.steampowered.com/privacy_agreement/" target="_blank" rel="noreferrer">własną polityką prywatności</a>.</li>
       </ul>
 
@@ -45,7 +45,7 @@ export function PrivacyPage() {
       <p>Dane konta trzymamy, dopóki go nie usuniesz. Ban trzymamy, dopóki obowiązuje. Sesja wygasa po 30 dniach. Kopie zapasowe bazy znikają po czasie: <Detail of="backups" missing="okres trzymania kopii" />.</p>
 
       <h2 id="usuniecie">Usunięcie konta</h2>
-      <p>Konto usuniesz samodzielnie na <Link to="/konto">stronie konta</Link>. Kasujemy wtedy SteamID, nick, avatar, sesje, członkostwo w drużynach i treść Twoich uwag w sporach i wezwań sędziego. Treść wezwania znika też od razu po jego zamknięciu. W rozegranych turniejach zostaje „Usunięty gracz”, żeby składy i wyniki innych pozostały czytelne. Nazwa i logo drużyny, która w nich grała, też zostają. Jeśli masz bana, do jego końca zostają też Twój SteamID i powód, żeby usunięcie konta nie zdejmowało kary.</p>
+      <p>Konto usuniesz samodzielnie na <Link to="/konto">stronie konta</Link>. Kasujemy wtedy SteamID, nick, avatar, sesje, członkostwo w drużynach i treść Twoich uwag w sporach i wezwań sędziego. Treść wezwania znika też od razu po jego zamknięciu. W rozegranych turniejach zostaje „Usunięty gracz” z samymi liczbami w statystykach, żeby składy i wyniki innych pozostały czytelne. Nazwa i logo drużyny, która w nich grała, też zostają. Jeśli masz bana, do jego końca zostają też Twój SteamID i powód, żeby usunięcie konta nie zdejmowało kary.</p>
 
       <h2>Twoje prawa</h2>
       <p>Możesz zażądać dostępu do danych i ich kopii, sprostowania, usunięcia, ograniczenia przetwarzania lub przeniesienia, a także wnieść sprzeciw. Napisz na {email}. Możesz też złożyć skargę do Prezesa Urzędu Ochrony Danych Osobowych.</p>

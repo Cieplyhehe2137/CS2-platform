@@ -66,7 +66,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 7);
+    assert.equal((await migrate(url!)).length, 8);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -1360,6 +1360,62 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await score(13, 5, 0, 'map_result');
     const [entry] = (await own('GET', '/history')).body as unknown as { actor: string; action: string }[];
     assert.deepEqual([entry!.actor, entry!.action], ['Serwer CS2', 'auto_result']);
+  });
+
+  test('statystyki: od rund na serwerze do rankingu turnieju i drużyny', async () => {
+    const { own, act, match, squads, at, serverId, event, command, load } = await withServer();
+    const { teamA, teamB } = await match('r1m1');
+    const [a, b] = [squads.get(teamA!)!, squads.get(teamB!)!];
+    const steam = new Map((await rows<{ id: number; steamId: string }>(db, 'SELECT id, steam_id AS steamId FROM users')).map((user) => [user.id, user.steamId]));
+    const round = (scoreA: number, scoreB: number, kills: Record<number, number>, map_number = 0) => {
+      const list = (ids: number[]) => ids.filter((id) => id in kills).map((id) => ({
+        steamid: steam.get(id), name: 'x',
+        stats: { kills: kills[id], deaths: 1, assists: 2, damage: kills[id]! * 90, headshot_kills: 1, '2k': 0, '3k': 0, '4k': 0, '5k': 0 },
+      }));
+      return event({ event: 'round_end', map_number, team1: { score: scoreA, players: list(a.ids) }, team2: { score: scoreB, players: list(b.ids) } });
+    };
+    type Lines = { id: number; nick: string; kills: number; rounds: number; side?: string; team?: number; maps: number }[];
+    const read = async (path: string, cookie = '') => (await act(cookie, 'GET', path)).body as unknown as { players: Lines; maps: { map: string; players: Lines }[] };
+    const [first, second] = [a.ids[0]!, b.ids[0]!];
+
+    await load();
+    await event({ event: 'going_live' });
+    await round(1, 0, { [first]: 2, [second]: 0 });
+    await round(2, 0, { [first]: 5, [second]: 0 });
+    assert.equal((await match('r1m1')).hasStats, true);
+    // W trakcie meczu widać go przy meczu, ale ranking czeka na oficjalny wynik.
+    assert.equal((await read(`${at}/stats`)).maps[0]!.players.find((player) => player.id === first)!.kills, 5);
+    assert.deepEqual((await read('/stats')).players, []);
+    await command('restore', { round: 1 });
+    assert.equal((await read(`${at}/stats`)).maps[0]!.players.find((player) => player.id === first)!.kills, 2);
+
+    // Wynik wyprzedza ostatnią rundę, bo serwer wysyła je niezależnie.
+    await round(12, 5, { [first]: 20, [second]: 9 });
+    await event({ event: 'map_result', map_number: 0, team1: { score: 13, players: [] }, team2: { score: 5, players: [] } });
+    assert.equal((await match('r1m1')).status, 'finished');
+    assert.equal((await match('r1m1')).hasStats, false);
+    assert.equal(await round(13, 5, { [first]: 21, [second]: 9 }), 204);
+    const { players } = await read('/stats');
+    assert.deepEqual(players.map(({ id, team, kills, rounds, maps }) => [id, team, kills, rounds, maps]).toSorted((x, y) => y[2]! - x[2]!),
+      [[first, teamA, 21, 18, 1], [second, teamB, 9, 18, 1]]);
+    assert.ok(players.every((player) => player.nick && !('steamId' in player)));
+
+    const [{ teamId }] = await rows<{ teamId: number }>(db, 'SELECT team_id AS teamId FROM registrations WHERE id = ?', [teamB]) as [{ teamId: number }];
+    const team = await (await fetch(`${base}/api/teams/${teamId}/stats`)).json() as { players: Lines; maps: object[] };
+    assert.deepEqual(team.players.map(({ id, kills }) => [id, kills]), [[second, 9]]);
+    const [{ map }] = (await match('r1m1')).veto!.maps as unknown as [{ map: string }];
+    assert.deepEqual(team.maps, [{ map, won: 0, lost: 1 }]);
+
+    // Usunięcie serwera nie zabiera statystyk, a wynik inny niż na serwerze już tak.
+    await own('DELETE', `/servers/${serverId}`);
+    assert.equal((await read('/stats')).players.length, 2);
+    await own('PUT', `${at}/result`, { maps: [{ map, a: 13, b: 6 }] });
+    assert.deepEqual([(await read('/stats')).players, (await match('r1m1')).hasStats], [[], false]);
+    await own('PUT', `${at}/result`, { maps: [{ map, a: 13, b: 5 }] });
+    assert.equal((await read('/stats')).players.length, 2);
+    await own('POST', `${at}/reset`);
+    assert.equal((await rows(db, 'SELECT map FROM map_stats')).length, 0);
+    assert.equal(await code(act('', 'GET', '/stages/1/matches/x9/stats')), '404 NOT_FOUND');
   });
 
   test('administrator nadaje i odbiera rolę organizatora, nikt inny', async () => {

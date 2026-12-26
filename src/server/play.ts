@@ -20,6 +20,7 @@ import { clearReady, MATCH, matchAccess, saveRoom, teamNames } from './match-acc
 import type { MatchContext } from './match-access.ts';
 import { loadStages, matchesOf, saveState, vetoOf } from './play-state.ts';
 import type { OpenReport, StageState } from './play-state.ts';
+import { deleteStats } from './player-stats.ts';
 import { invalid, slugParam, tournamentAccess } from './tournament-access.ts';
 
 const MAX_NOTE = 500;
@@ -266,6 +267,7 @@ export function playRouter(db: Db): Router {
       await clearReady(tx, stage, match);
       // Zdarzenia z serwera nie mogą już wpisać wyniku, który sędzia właśnie skasował.
       await run(tx, 'DELETE FROM server_matches WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
+      await deleteStats(tx, stage.id, match.id);
       await record('reset', { before: match.result });
     }));
   });
