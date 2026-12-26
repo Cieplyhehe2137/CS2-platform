@@ -5,6 +5,9 @@ export const MAPS = [
   'Ancient', 'Anubis', 'Cache', 'Dust II', 'Inferno', 'Mirage', 'Nuke', 'Overpass', 'Train', 'Vertigo',
 ];
 
+/** Pula turniejowa Valve od lipca 2026: podpowiedź przy zakładaniu turnieju. */
+export const ACTIVE_DUTY = ['Ancient', 'Anubis', 'Cache', 'Dust II', 'Inferno', 'Mirage', 'Nuke'];
+
 /** MR12 i dogrywki MR3: 13:0-13:11, potem 16:12-16:14, 19:15-19:17 i tak dalej. */
 export function isPossibleScore({ a, b }: MapScore): boolean {
   if (![a, b].every((score) => Number.isInteger(score) && score >= 0)) return false;

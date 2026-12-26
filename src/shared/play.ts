@@ -1,5 +1,6 @@
 import type { BestOf, MatchResult, MatchStatus, Side } from '../engine/match.ts';
 import type { StageConfig } from './tournament.ts';
+import type { Veto } from './veto.ts';
 
 /** Drużyny w meczach i tabeli są wskazane przez id zgłoszenia. */
 export interface MatchView {
@@ -19,6 +20,8 @@ export interface MatchView {
   mySide: Side | null;
   /** Zgłoszony wynik; widzą go organizator i kapitanowie meczu. */
   report: ReportView | null;
+  /** Widoczne dla wszystkich; null, gdy tego meczu veto nie dotyczy. */
+  veto: Veto | null;
 }
 
 export interface ReportView {

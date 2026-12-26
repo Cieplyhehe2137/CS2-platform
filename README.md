@@ -71,6 +71,17 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
 - Zasady CS2 (możliwe wyniki, lista map) są w `src/shared/cs2.ts`.
 - `audit_log` zapisuje start, rundy, wyniki, spory, resety i wycofania.
 
+## Veto map
+
+- Organizator wybiera pulę siedmiu map w ustawieniach turnieju albo wyłącza veto.
+  Domyślna pula to `ACTIVE_DUTY` w `src/shared/cs2.ts`; zmień ją, gdy zmieni ją Valve.
+- Zaczyna drużyna wyżej rozstawiona. BO1: bany 2-3-1, a stronę wybiera ta, która nie
+  banowała ostatnia. BO3: ban, ban, wybór, wybór, ban, ban; stronę na wybranej mapie
+  wybiera rywal, a na ostatniej decyduje runda nożowa.
+- Kapitanowie zgłoszą wynik dopiero po vecie i tylko na jego mapach. Organizator może
+  wpisać wynik bez veta, ruszyć się za kapitana, cofnąć ruch albo zacząć veto od nowa.
+- Zmiana drużyn w meczu (po korekcie wcześniejszego wyniku) kasuje jego veto.
+
 ## Strona turnieju
 
 - Zakładki mają własne adresy, np. `/turnieje/<slug>/drabinka`. `/mecze?druzyna=<id>` pokazuje

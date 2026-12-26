@@ -52,8 +52,9 @@ Kopia zawiera też konta usunięte po jej zrobieniu. Po odtworzeniu bazy usuń j
 
 Zacznij od 4 znajomych drużyn w Single Elimination BO1, zanim ogłosisz większy.
 
-- [ ] Regulamin: termin stawienia się i walkower, pula map i veto, kto zakłada serwer,
+- [ ] Regulamin: termin stawienia się i walkower, do kiedy zrobić veto, kto zakłada serwer,
       dowód wyniku (zrzut ekranu), kontakt do organizatora. Tego aplikacja nie pilnuje.
+- [ ] Pula map w ustawieniach turnieju zgadza się z aktualną pulą Valve.
 - [ ] Każda drużyna ma 5 graczy na stronie, a kapitan wie, gdzie zgłasza się wynik.
 - [ ] Przed startem sprawdź składy i rozstawienie. Potem nie da się ich zmienić.
 

@@ -5,8 +5,10 @@ import type { PoolConnection } from 'mysql2/promise';
 import type { BestOf } from '../engine/index.ts';
 import { MAX_PLAYERS } from '../shared/api.ts';
 import type { MemberRole } from '../shared/api.ts';
+import { MAPS } from '../shared/cs2.ts';
 import { allowsTeamCount } from '../shared/tournament.ts';
 import type { StageConfig } from '../shared/tournament.ts';
+import { POOL_SIZE } from '../shared/veto.ts';
 import { currentUser, requireUser } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
 import type { Db } from './db.ts';
@@ -52,6 +54,15 @@ function stagesField(value: unknown): StageConfig[] {
   return stages;
 }
 
+function mapPoolField(value: unknown): string[] | null {
+  if (value == null) return null;
+  if (!Array.isArray(value) || value.length !== POOL_SIZE || new Set(value).size !== POOL_SIZE
+    || !value.every((map) => MAPS.includes(map))) {
+    throw invalid(`Pula do veta musi mieć ${POOL_SIZE} różnych map z listy.`);
+  }
+  return MAPS.filter((map) => value.includes(map));
+}
+
 function settings(req: Request) {
   const name = titleField(req, 'name', 60);
   const rules = textField(req, 'rules');
@@ -64,7 +75,8 @@ function settings(req: Request) {
   const registrationEndsAt = dateValue(req.body.registrationEndsAt);
   const startsAt = dateValue(req.body.startsAt);
   if (registrationEndsAt > startsAt) throw invalid('Zapisy muszą się skończyć przed startem turnieju.');
-  return { name, rules, stages, maxTeams, registrationEndsAt, startsAt };
+  const mapPool = mapPoolField(req.body.mapPool);
+  return { name, rules, stages, maxTeams, registrationEndsAt, startsAt, mapPool: mapPool && JSON.stringify(mapPool) };
 }
 
 async function saveStages(tx: PoolConnection, tournamentId: number, stages: StageConfig[]) {
@@ -118,9 +130,9 @@ export function tournamentsRouter(db: Db): Router {
     const values = settings(req);
     const create = (slug: string) => transaction(db, async (tx) => {
       const { insertId } = await run(tx, `
-        INSERT INTO tournaments (owner_id, slug, name, rules, max_teams, registration_ends_at, starts_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [user.id, slug, values.name, values.rules, values.maxTeams, values.registrationEndsAt, values.startsAt]);
+        INSERT INTO tournaments (owner_id, slug, name, rules, max_teams, registration_ends_at, starts_at, map_pool)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [user.id, slug, values.name, values.rules, values.maxTeams, values.registrationEndsAt, values.startsAt, values.mapPool]);
       await saveStages(tx, insertId, values.stages);
       return slug;
     });
@@ -143,8 +155,8 @@ export function tournamentsRouter(db: Db): Router {
         throw new HttpError(409, 'TOO_MANY_ACCEPTED', `Przyjęto już ${acceptedTeams} drużyn, więc limit nie może być niższy.`);
       }
       await run(tx, `UPDATE tournaments SET name = ?, rules = ?, max_teams = ?,
-        registration_ends_at = ?, starts_at = ? WHERE id = ?`,
-      [values.name, values.rules, values.maxTeams, values.registrationEndsAt, values.startsAt, id]);
+        registration_ends_at = ?, starts_at = ?, map_pool = ? WHERE id = ?`,
+      [values.name, values.rules, values.maxTeams, values.registrationEndsAt, values.startsAt, values.mapPool, id]);
       await saveStages(tx, id, values.stages);
     }));
   });

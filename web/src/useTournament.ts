@@ -3,6 +3,8 @@ import type { Tournament } from '../../src/shared/tournament.ts';
 import { api, messageOf } from './api.ts';
 
 const REFRESH_MS = 20_000;
+/** Gdy gdzieś trwa veto, ruchy mają być widoczne prawie od razu. */
+const VETO_REFRESH_MS = 3_000;
 
 /** Turniej, który sam się odświeża, dopóki karta jest widoczna i turniej się nie skończył. */
 export function useTournament(slug: string, viewerId: number | undefined) {
@@ -30,6 +32,9 @@ export function useTournament(slug: string, viewerId: number | undefined) {
   }, [path, viewerId]);
 
   const live = tournament?.status === 'published' || tournament?.status === 'running';
+  const vetoing = tournament?.play.some((stage) => stage.matches.some(
+    ({ status, veto }) => status === 'ready' && veto?.next && veto.steps.length > 0,
+  ));
   useEffect(() => {
     if (!live) return;
     const refresh = async () => {
@@ -39,13 +44,13 @@ export function useTournament(slug: string, viewerId: number | undefined) {
       const next = await api<Tournament>('GET', path).catch(() => null);
       if (next && version.current === started) update(next);
     };
-    const timer = setInterval(refresh, REFRESH_MS);
+    const timer = setInterval(refresh, vetoing ? VETO_REFRESH_MS : REFRESH_MS);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [live, path, update]);
+  }, [live, vetoing, path, update]);
 
   /** Wysyła zmianę i zwraca, czy się udała. */
   const change = async (method: string, suffix: string, body?: object): Promise<boolean> => {

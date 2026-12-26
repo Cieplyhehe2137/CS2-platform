@@ -6,7 +6,7 @@ import type {
 } from '../shared/tournament.ts';
 import { requireUser } from './auth.ts';
 import type { User } from './auth.ts';
-import { rows, transaction } from './db.ts';
+import { fromJson, rows, transaction } from './db.ts';
 import type { Db, Queryable } from './db.ts';
 import { HttpError, idParam } from './http.ts';
 import { loadStages, playView } from './play-state.ts';
@@ -26,6 +26,7 @@ export interface TournamentRow {
   registrationOpen: number;
   acceptedTeams: number;
   organizer: string;
+  mapPool: string[] | null;
 }
 
 export const SELECT_TOURNAMENT = `
@@ -34,7 +35,7 @@ export const SELECT_TOURNAMENT = `
          t.status = 'published' AND t.registration_ends_at > UTC_TIMESTAMP() AS registrationOpen,
          (SELECT COUNT(*) FROM registrations r
           WHERE r.tournament_id = t.id AND r.status = 'accepted') AS acceptedTeams,
-         u.nick AS organizer
+         t.map_pool AS mapPool, u.nick AS organizer
   FROM tournaments t JOIN users u ON u.id = t.owner_id`;
 
 export const invalid = (message: string) => new HttpError(400, 'INVALID_INPUT', message);
@@ -62,7 +63,7 @@ export function tournamentAccess(db: Db) {
   async function find(source: Queryable, slug: string, viewer: User | null): Promise<TournamentRow> {
     const [row] = await rows<TournamentRow>(source, `${SELECT_TOURNAMENT} WHERE t.slug = ?`, [slug]);
     if (!row || (row.status === 'draft' && row.ownerId !== viewer?.id)) throw notFound();
-    return row;
+    return { ...row, mapPool: fromJson(row.mapPool) };
   }
 
   async function show(slug: string, viewer: User | null): Promise<Tournament> {
@@ -79,7 +80,7 @@ export function tournamentAccess(db: Db) {
         FROM registration_players p JOIN users u ON u.id = p.user_id
         WHERE p.tournament_id = ? ORDER BY p.role, u.nick`, [row.id]),
     ]);
-    const play = await playView(db, stages, {
+    const play = await playView(db, stages, row.mapPool, {
       canManage,
       viewerId: viewer?.id ?? null,
       captains: new Map(registrations.map(({ id, teamId }) => [id, teams.find((team) => team.id === teamId)?.captainId])),
@@ -90,6 +91,7 @@ export function tournamentAccess(db: Db) {
       rules: row.rules,
       organizer: row.organizer,
       canManage,
+      mapPool: row.mapPool,
       stages: stages.map((stage) => stage.config),
       ...play.view,
       registrations: registrations.flatMap(({ id, teamId, status }): Registration[] => {

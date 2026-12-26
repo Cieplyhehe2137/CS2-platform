@@ -142,6 +142,8 @@ const ACTIONS: Record<string, string> = {
   dispute: 'Spór',
   result: 'Decyzja organizatora',
   reset: 'Reset meczu',
+  veto: 'Veto za kapitana',
+  veto_undo: 'Cofnięcie veta',
   withdraw: 'Wycofanie drużyny',
   restore: 'Przywrócenie drużyny',
 };
