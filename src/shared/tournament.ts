@@ -1,9 +1,12 @@
 import type { MemberRole, Person, TeamSummary } from './api.ts';
+import { MIN_GROUP_SIZE } from '../engine/groups.ts';
 import type { BestOf } from '../engine/match.ts';
 import type { RoundProposalView, StageView } from './play.ts';
 
 export type StageConfig =
   | { format: 'swiss'; bestOf: BestOf; decidingBestOf: BestOf }
+  /** `advance` drużyn wychodzi z każdej grupy; bez playoffów zawsze jedna, czyli zwycięzca grupy. */
+  | { format: 'groups'; bestOf: BestOf; groups: number; advance: number }
   | { format: 'single_elimination'; bestOf: BestOf; finalBestOf: BestOf; thirdPlace: boolean };
 
 export type TournamentStatus = 'draft' | 'published' | 'running' | 'finished';
@@ -85,6 +88,18 @@ export const MAX_TEAMS = 16;
 
 /** Czy da się rozegrać turniej w tym formacie przy tylu drużynach. */
 export function allowsTeamCount(stages: readonly StageConfig[], count: number): boolean {
-  if (stages[0]?.format === 'swiss') return count === 8 || count === 16;
+  const [first, next] = stages;
+  if (first?.format === 'swiss') return count === 8 || count === 16;
+  if (first?.format === 'groups') {
+    const smallest = Math.floor(count / first.groups);
+    const advancing = first.groups * first.advance;
+    if (smallest < MIN_GROUP_SIZE || smallest <= first.advance) return false;
+    if (next && (advancing < MIN_TEAMS || advancing > MAX_TEAMS)) return false;
+  }
   return Number.isInteger(count) && count >= MIN_TEAMS && count <= MAX_TEAMS;
 }
+
+/** Wszystkie liczby drużyn, przy których ten format da się rozegrać. */
+export const allowedTeamCounts = (stages: readonly StageConfig[]): number[] =>
+  Array.from({ length: MAX_TEAMS - MIN_TEAMS + 1 }, (_, index) => MIN_TEAMS + index)
+    .filter((count) => allowsTeamCount(stages, count));

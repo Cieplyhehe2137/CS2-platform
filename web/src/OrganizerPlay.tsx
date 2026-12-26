@@ -39,7 +39,7 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
         <RoundEditor key={JSON.stringify(proposal)} proposal={proposal} standings={tournament.play[0]!.standings}
           nameOf={nameOf} busy={busy} change={change} />
       )}
-      {playoffSeeds && <PlayoffEditor key={playoffSeeds.join()} seeds={playoffSeeds} nameOf={nameOf} busy={busy} change={change} />}
+      {playoffSeeds && <PlayoffEditor key={playoffSeeds.join()} seeds={playoffSeeds} isSwiss={tournament.stages[0]!.format === 'swiss'} nameOf={nameOf} busy={busy} change={change} />}
       {reported.length > 0 && (
         <>
           <h3>Zgłoszone wyniki</h3>
@@ -121,7 +121,7 @@ function RoundEditor({ proposal, standings, nameOf, busy, change }: {
   );
 }
 
-function PlayoffEditor({ seeds, nameOf, busy, change }: { seeds: number[]; nameOf: NameOf; busy: boolean; change: Change }) {
+function PlayoffEditor({ seeds, isSwiss, nameOf, busy, change }: { seeds: number[]; isSwiss: boolean; nameOf: NameOf; busy: boolean; change: Change }) {
   const [order, setOrder] = useState(seeds);
   const move = (index: number, step: number) => {
     const next = [...order];
@@ -131,7 +131,10 @@ function PlayoffEditor({ seeds, nameOf, busy, change }: { seeds: number[]; nameO
   return (
     <div className="card">
       <strong>Rozstawienie playoffów</strong>
-      <p className="muted small">Kolejność wynika z tabeli Swiss. Numer 1 zaczyna z najniżej rozstawionym.</p>
+      <p className="muted small">
+        {isSwiss ? 'Kolejność wynika z tabeli Swiss.' : 'Najpierw zwycięzcy grup. Drużyny z jednej grupy trafiają na siebie jak najpóźniej.'}
+        {' '}Numer 1 zaczyna z najniżej rozstawionym.
+      </p>
       <ol>
         {order.map((team, index) => (
           <li key={team} className="pair">

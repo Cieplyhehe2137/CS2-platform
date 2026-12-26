@@ -39,7 +39,7 @@ export function createSingleElimination(options: SingleEliminationOptions): Sing
 }
 
 /** Układ, w którym numery 1 i 2 mogą trafić na siebie dopiero w finale. */
-function seedOrder(size: number): number[] {
+export function bracketOrder(size: number): number[] {
   let order = [1];
   while (order.length < size) {
     const sum = order.length * 2 + 1;
@@ -53,7 +53,7 @@ export function singleEliminationMatches(state: SingleEliminationState): Match[]
   const rounds = Math.log2(size);
   const all: Match[] = [];
   let semifinals: Match[] = [];
-  let entrants = seedOrder(size).map((seed) => state.teams[seed - 1] ?? null);
+  let entrants = bracketOrder(size).map((seed) => state.teams[seed - 1] ?? null);
 
   for (let round = 1; round <= rounds; round++) {
     const current: Match[] = [];

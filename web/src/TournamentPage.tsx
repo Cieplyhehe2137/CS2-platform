@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, useNavigate, useParams } from 'react-router-do
 import type { Tournament } from '../../src/shared/tournament.ts';
 import { BracketTab } from './BracketTab.tsx';
 import { formatDate, statusLabel } from './format.ts';
+import { GroupsTab } from './GroupsTab.tsx';
 import { MatchesTab } from './MatchesTab.tsx';
 import { StreamLink } from './MatchRoom.tsx';
 import { OrganizerPlay } from './OrganizerPlay.tsx';
@@ -72,6 +73,10 @@ export function TournamentPage() {
   const tabs = [
     { id: '', name: 'Przegląd', show: true, view: <OverviewTab {...props} /> },
     { id: 'drabinka', name: 'Drabinka', show: has('single_elimination'), view: <BracketTab {...props} /> },
+    {
+      id: 'grupy', show: has('groups'), view: <GroupsTab {...props} />,
+      name: tournament.stages.some((stage) => stage.format === 'groups' && stage.groups === 1) ? 'Tabela' : 'Grupy',
+    },
     { id: 'tabela', name: 'Tabela Swiss', show: has('swiss'), view: <SwissTab {...props} /> },
     { id: 'mecze', name: 'Mecze', show: started, view: <MatchesTab {...props} /> },
     {

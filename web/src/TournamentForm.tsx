@@ -2,14 +2,16 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { BestOf } from '../../src/engine/match.ts';
 import { ACTIVE_DUTY, MAPS } from '../../src/shared/cs2.ts';
-import { allowsTeamCount, MAX_TEAMS, MIN_TEAMS } from '../../src/shared/tournament.ts';
+import { allowedTeamCounts } from '../../src/shared/tournament.ts';
 import type { StageConfig, Tournament, TournamentSettings } from '../../src/shared/tournament.ts';
 import { POOL_SIZE } from '../../src/shared/veto.ts';
 import { api, messageOf } from './api.ts';
 import { toLocalInput } from './format.ts';
 
 const DAY = 86_400_000;
-const COUNTS = Array.from({ length: MAX_TEAMS - MIN_TEAMS + 1 }, (_, i) => MIN_TEAMS + i);
+type Format = 'swiss' | 'groups' | 'bracket';
+const GROUPS = [1, 2, 3, 4, 5];
+const ADVANCE = [1, 2, 3, 4, 5, 6, 7, 8];
 
 function eveningIn(days: number): string {
   const date = new Date(Date.now() + days * DAY);
@@ -22,14 +24,18 @@ export function TournamentForm({ tournament, onSaved }: {
   onSaved: (tournament: Tournament) => void;
 }) {
   const savedSwiss = tournament?.stages.find((stage) => stage.format === 'swiss');
+  const savedGroups = tournament?.stages.find((stage) => stage.format === 'groups');
   const savedBracket = tournament?.stages.find((stage) => stage.format === 'single_elimination');
   const [name, setName] = useState(tournament?.name ?? '');
   const [rules, setRules] = useState(tournament?.rules ?? '');
   const [maxTeams, setMaxTeams] = useState(tournament?.maxTeams ?? 16);
   const [endsAt, setEndsAt] = useState(tournament ? toLocalInput(new Date(tournament.registrationEndsAt)) : eveningIn(7));
   const [startsAt, setStartsAt] = useState(tournament ? toLocalInput(new Date(tournament.startsAt)) : eveningIn(8));
-  const [hasSwiss, setHasSwiss] = useState(tournament ? !!savedSwiss : true);
-  const [hasBracket, setHasBracket] = useState(tournament ? !!savedBracket : true);
+  const [first, setFirst] = useState<Format>(savedGroups ? 'groups' : tournament && !savedSwiss ? 'bracket' : 'swiss');
+  const [hasPlayoffs, setHasPlayoffs] = useState(tournament ? !!savedBracket : true);
+  const [groups, setGroups] = useState(savedGroups?.groups ?? 4);
+  const [advance, setAdvance] = useState(tournament && !savedBracket ? 2 : savedGroups?.advance ?? 2);
+  const [groupBo, setGroupBo] = useState<BestOf>(savedGroups?.bestOf ?? 1);
   const [swissBo, setSwissBo] = useState<BestOf>(savedSwiss?.bestOf ?? 1);
   const [decidingBo, setDecidingBo] = useState<BestOf>(savedSwiss?.decidingBestOf ?? 3);
   const [bracketBo, setBracketBo] = useState<BestOf>(savedBracket?.bestOf ?? 3);
@@ -40,16 +46,20 @@ export function TournamentForm({ tournament, onSaved }: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const stages: StageConfig[] = [
-    ...(hasSwiss ? [{ format: 'swiss' as const, bestOf: swissBo, decidingBestOf: decidingBo }] : []),
-    ...(hasBracket ? [{ format: 'single_elimination' as const, bestOf: bracketBo, finalBestOf: finalBo, thirdPlace }] : []),
+  const hasBracket = first === 'bracket' || hasPlayoffs;
+  const bracket: StageConfig = { format: 'single_elimination', bestOf: bracketBo, finalBestOf: finalBo, thirdPlace };
+  const groupStage = (count: number, advancing: number): StageConfig[] => [
+    { format: 'groups', bestOf: groupBo, groups: count, advance: hasPlayoffs ? advancing : 1 }, ...(hasPlayoffs ? [bracket] : []),
   ];
-  const chooseFormat = (value: string) => {
-    const swiss = value !== 'bracket';
-    setHasSwiss(swiss);
-    setHasBracket(value !== 'swiss');
-    if (swiss && maxTeams !== 8 && maxTeams !== 16) setMaxTeams(maxTeams < 8 ? 8 : 16);
-  };
+  const advanceOptions = (count: number) => ADVANCE.filter((value) => allowedTeamCounts(groupStage(count, value)).length > 0);
+  // Zmiana liczby grup może wykluczyć wybraną liczbę awansujących.
+  const advancing = advanceOptions(groups).includes(advance) ? advance : advanceOptions(groups)[0]!;
+  const stages: StageConfig[] = first === 'groups' ? groupStage(groups, advancing) : [
+    ...(first === 'swiss' ? [{ format: 'swiss' as const, bestOf: swissBo, decidingBestOf: decidingBo }] : []),
+    ...(hasBracket ? [bracket] : []),
+  ];
+  const counts = allowedTeamCounts(stages);
+  const limit = counts.find((count) => count >= maxTeams) ?? counts.at(-1)!;
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (hasVeto && pool.length !== POOL_SIZE) return setError(`Pula do veta musi mieć ${POOL_SIZE} map, a zaznaczono ${pool.length}.`);
@@ -57,7 +67,7 @@ export function TournamentForm({ tournament, onSaved }: {
     setError('');
     try {
       const body: TournamentSettings = {
-        name, rules, maxTeams, stages, mapPool: hasVeto ? pool : null,
+        name, rules, maxTeams: limit, stages, mapPool: hasVeto ? pool : null,
         registrationEndsAt: new Date(endsAt).toISOString(),
         startsAt: new Date(startsAt).toISOString(),
       };
@@ -89,21 +99,47 @@ export function TournamentForm({ tournament, onSaved }: {
       <div className="grid">
         <label>
           Format
-          <select value={hasSwiss ? (hasBracket ? 'both' : 'swiss') : 'bracket'} onChange={(e) => chooseFormat(e.target.value)}>
-            <option value="both">Swiss i playoffy</option>
-            <option value="swiss">Tylko Swiss</option>
+          <select value={first} onChange={(e) => setFirst(e.target.value as Format)}>
+            <option value="swiss">Swiss</option>
+            <option value="groups">Grupy, każdy z każdym</option>
             <option value="bracket">Single Elimination</option>
           </select>
         </label>
+        {first !== 'bracket' && (
+          <label>
+            Po pierwszej fazie
+            <select value={hasPlayoffs ? 'playoffs' : 'end'} onChange={(e) => setHasPlayoffs(e.target.value === 'playoffs')}>
+              <option value="playoffs">Playoffy</option>
+              <option value="end">Koniec turnieju</option>
+            </select>
+          </label>
+        )}
+        {first === 'groups' && (
+          <label>
+            Liczba grup
+            <select value={groups} onChange={(e) => setGroups(Number(e.target.value))}>
+              {GROUPS.map((count) => <option key={count} value={count}>{count === 1 ? '1 (wspólna tabela)' : count}</option>)}
+            </select>
+          </label>
+        )}
+        {first === 'groups' && hasPlayoffs && (
+          <label>
+            {groups === 1 ? 'Awansuje drużyn' : 'Awans z każdej grupy'}
+            <select value={advancing} onChange={(e) => setAdvance(Number(e.target.value))}>
+              {advanceOptions(groups).map((count) => <option key={count}>{count}</option>)}
+            </select>
+          </label>
+        )}
         <label>
           Limit drużyn
-          <select value={maxTeams} onChange={(e) => setMaxTeams(Number(e.target.value))}>
-            {COUNTS.filter((count) => allowsTeamCount(stages, count)).map((count) => <option key={count}>{count}</option>)}
+          <select value={limit} onChange={(e) => setMaxTeams(Number(e.target.value))}>
+            {counts.map((count) => <option key={count}>{count}</option>)}
           </select>
         </label>
-        {hasSwiss && boSelect('Mecze Swiss', swissBo, setSwissBo)}
-        {hasSwiss && boSelect('Swiss: o awans i odpadnięcie', decidingBo, setDecidingBo)}
-        {hasBracket && boSelect(hasSwiss ? 'Mecze playoff' : 'Mecze', bracketBo, setBracketBo)}
+        {first === 'groups' && boSelect('Mecze w grupach', groupBo, setGroupBo)}
+        {first === 'swiss' && boSelect('Mecze Swiss', swissBo, setSwissBo)}
+        {first === 'swiss' && boSelect('Swiss: o awans i odpadnięcie', decidingBo, setDecidingBo)}
+        {hasBracket && boSelect(first === 'bracket' ? 'Mecze' : 'Mecze playoff', bracketBo, setBracketBo)}
         {hasBracket && boSelect('Finał', finalBo, setFinalBo, true)}
         <label>
           Koniec zapisów

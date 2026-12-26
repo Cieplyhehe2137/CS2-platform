@@ -7,6 +7,8 @@ export interface MatchView {
   key: string;
   round: number;
   position: number;
+  /** Numer grupy od 1; null poza fazą grupową. */
+  group: number | null;
   bestOf: BestOf;
   teamA: number | null;
   teamB: number | null;
@@ -69,7 +71,12 @@ export interface StandingView {
   team: number;
   wins: number;
   losses: number;
+  /** Tylko Swiss. */
   buchholz: number;
+  /** Poniższe tylko w fazie grupowej. */
+  group: number | null;
+  mapDiff: number;
+  roundDiff: number;
   status: 'active' | 'advanced' | 'eliminated';
 }
 
@@ -77,6 +84,7 @@ export interface StageView {
   position: number;
   format: StageConfig['format'];
   matches: MatchView[];
+  /** W kolejności tabeli; w fazie grupowej grupa po grupie. */
   standings: StandingView[];
 }
 
@@ -104,7 +112,11 @@ export interface HistoryEntry {
   createdAt: string;
 }
 
+/** 1 to grupa A. */
+export const groupName = (group: number) => `Grupa ${String.fromCharCode(64 + group)}`;
+
 export function roundName(format: StageConfig['format'], round: number, rounds: number): string {
   if (format === 'swiss') return `Runda ${round}`;
+  if (format === 'groups') return `Kolejka ${round}`;
   return ['Finał', 'Półfinały', 'Ćwierćfinały'][rounds - round] ?? `1/${2 ** (rounds - round)} finału`;
 }

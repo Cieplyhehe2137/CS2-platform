@@ -8,7 +8,7 @@ export function BracketTab(props: PlayProps) {
   const { tournament } = props;
   const [selected, setSelected] = useState<string | null>(null);
   const stage = tournament.play.find((entry) => entry.format === 'single_elimination');
-  if (!stage) return <p className="muted">Drabinka pojawi się po zakończeniu fazy Swiss.</p>;
+  if (!stage) return <p className="muted">Drabinka pojawi się po zakończeniu pierwszej fazy.</p>;
 
   const nameOf = teamNames(tournament);
   const third = stage.matches.find((match) => match.key === THIRD_PLACE);
