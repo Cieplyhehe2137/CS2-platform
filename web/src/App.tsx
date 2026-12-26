@@ -37,7 +37,7 @@ export function App() {
   return (
     <SessionContext value={{ ...session, refresh }}>
       <header>
-        <Link to="/" className="brand">Platforma turniejowa</Link>
+        <Link to="/" className="brand">Do Trzynastu</Link>
         {session.user && (
           <div className="row">
             <Avatar src={session.user.avatar} name={session.user.nick} />

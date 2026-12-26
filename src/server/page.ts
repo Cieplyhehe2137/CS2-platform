@@ -6,7 +6,7 @@ import { rows } from './db.ts';
 import { SELECT_TOURNAMENT, summary } from './tournament-access.ts';
 import type { TournamentRow } from './tournament-access.ts';
 
-const SITE = 'Platforma turniejowa';
+const SITE = 'Do Trzynastu';
 // Podgląd linku powstaje na serwerze, więc strefa musi być stała.
 const START = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Warsaw' });
 

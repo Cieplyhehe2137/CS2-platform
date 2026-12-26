@@ -1,4 +1,4 @@
-# Platforma turniejowa (nazwa robocza)
+# Do Trzynastu
 
 Gotowe: silnik drabinek, logowanie przez Steam, drużyny, zapisy, mecze, wyniki i spory.
 Da się przeprowadzić cały turniej i pokazać go na publicznej stronie.
