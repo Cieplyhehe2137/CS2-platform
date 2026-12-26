@@ -1,0 +1,34 @@
+{
+  "name": "tournament-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev:api": "node --watch --env-file=.env src/server/main.ts",
+    "dev:web": "vite",
+    "build": "vite build",
+    "migrate": "node --env-file-if-exists=.env src/server/migrate.ts",
+    "start": "node --env-file-if-exists=.env src/server/main.ts",
+    "typecheck": "tsc && tsc -p web",
+    "test": "node --env-file-if-exists=.env --test \"test/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "mysql2": "^3.27.0"
+  }
+}

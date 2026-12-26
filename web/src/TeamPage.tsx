@@ -1,0 +1,152 @@
+import { useEffect, useState } from 'react';
+import type { ChangeEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { MAX_LOGO_BYTES, MAX_PLAYERS, MAX_SUBSTITUTES } from '../../src/shared/api.ts';
+import type { MemberRole, Team, TeamMember } from '../../src/shared/api.ts';
+import { api, messageOf } from './api.ts';
+import { Avatar, useSession } from './session.tsx';
+import { TeamForm } from './TeamForm.tsx';
+
+export function TeamPage() {
+  const { id = '' } = useParams();
+  const { user, refresh } = useSession();
+  const navigate = useNavigate();
+  const [team, setTeam] = useState<Team | null>(null);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const path = `/teams/${encodeURIComponent(id)}`;
+
+  useEffect(() => {
+    let current = true;
+    setTeam(null);
+    setError('');
+    api<Team>('GET', path).then(
+      (found) => current && setTeam(found),
+      (cause) => current && setError(messageOf(cause)),
+    );
+    return () => { current = false; };
+  }, [path, user?.id]);
+
+  if (!team) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">Wczytuję…</p>;
+
+  const isCaptain = user?.id === team.captainId;
+  const isMember = team.members.some((member) => member.id === user?.id);
+  const change = async (method: string, suffix: string, body?: object | File) => {
+    setError('');
+    try {
+      setTeam(await api<Team>(method, path + suffix, body));
+      await refresh();
+    } catch (cause) {
+      setError(messageOf(cause));
+    }
+  };
+  const ask = (question: string, method: string, suffix: string, body?: object) => {
+    if (window.confirm(question)) void change(method, suffix, body);
+  };
+  const remove = async () => {
+    if (!window.confirm(`Usunąć drużynę ${team.name}? Tego nie da się cofnąć.`)) return;
+    try {
+      await api('DELETE', path);
+      await refresh();
+      navigate('/');
+    } catch (cause) {
+      setError(messageOf(cause));
+    }
+  };
+  const uploadLogo = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > MAX_LOGO_BYTES) setError('Logo może mieć najwyżej 512 KB.');
+    else void change('PUT', '/logo', file);
+  };
+  const inviteUrl = `${window.location.origin}/dolacz/${team.inviteToken}`;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Nie udało się skopiować. Zaznacz link i skopiuj go ręcznie.');
+    }
+  };
+
+  const roster = (role: MemberRole, title: string, limit: number) => {
+    const members = team.members.filter((member) => member.role === role);
+    return (
+      <section>
+        <h2>{title} <span className="muted">{members.length}/{limit}</span></h2>
+        {members.length === 0 && <p className="muted">Nikogo tu jeszcze nie ma.</p>}
+        <ul className="list">{members.map((member) => <li key={member.id} className="row">{row(member)}</li>)}</ul>
+      </section>
+    );
+  };
+  const row = (member: TeamMember) => (
+    <>
+      <Avatar src={member.avatar} name={member.nick} />
+      <span className="nick">{member.nick}</span>
+      {member.id === team.captainId && <span className="badge">Kapitan</span>}
+      {isCaptain && (
+        <span className="actions">
+          <button className="quiet" onClick={() => change('PATCH', `/members/${member.id}`, {
+            role: member.role === 'player' ? 'substitute' : 'player',
+          })}>
+            {member.role === 'player' ? 'Na rezerwę' : 'Do składu'}
+          </button>
+          {member.id !== team.captainId && (
+            <>
+              <button className="quiet" onClick={() => ask(`Przekazać opaskę kapitana graczowi ${member.nick}? Stracisz uprawnienia kapitana.`, 'PUT', '/captain', { userId: member.id })}>
+                Zrób kapitanem
+              </button>
+              <button className="quiet danger" onClick={() => ask(`Usunąć gracza ${member.nick} z drużyny?`, 'DELETE', `/members/${member.id}`)}>
+                Usuń
+              </button>
+            </>
+          )}
+        </span>
+      )}
+    </>
+  );
+
+  return (
+    <>
+      <div className="row">
+        <Avatar src={team.logoUrl} name={team.tag} large />
+        <div className="nick">
+          <h1>{team.name}</h1>
+          <span className="muted">{team.tag}</span>
+        </div>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {roster('player', 'Skład', MAX_PLAYERS)}
+      {roster('substitute', 'Rezerwowi', MAX_SUBSTITUTES)}
+      {isCaptain && (
+        <>
+          <section>
+            <h2>Zaproś graczy</h2>
+            <p className="muted">Każdy, kto ma ten link, może dołączyć do drużyny.</p>
+            <div className="row wrap">
+              <input readOnly aria-label="Link z zaproszeniem" value={inviteUrl} onFocus={(e) => e.target.select()} />
+              <button onClick={copy}>{copied ? 'Skopiowano' : 'Kopiuj link'}</button>
+              <button className="quiet" onClick={() => ask('Utworzyć nowy link? Stary przestanie działać.', 'POST', '/invite')}>Nowy link</button>
+            </div>
+          </section>
+          <section>
+            <h2>Ustawienia</h2>
+            <TeamForm key={`${team.name}/${team.tag}`} team={team} onSaved={(saved) => { setTeam(saved); void refresh(); }} />
+            <label className="card">
+              Logo (PNG, JPG lub WebP, do 512 KB)
+              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadLogo} />
+            </label>
+            <button className="quiet danger" onClick={remove}>Usuń drużynę</button>
+          </section>
+        </>
+      )}
+      {isMember && !isCaptain && (
+        <button className="quiet danger" onClick={() => ask(`Opuścić drużynę ${team.name}?`, 'DELETE', `/members/${user!.id}`)}>
+          Opuść drużynę
+        </button>
+      )}
+    </>
+  );
+}

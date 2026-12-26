@@ -1,0 +1,68 @@
+# Platforma turniejowa (nazwa robocza)
+
+Gotowe: silnik drabinek, baza, logowanie przez Steam i drużyny. Turnieje, mecze
+i strona publiczna jeszcze nie istnieją.
+
+- `src/engine` - silnik: czyste funkcje bez bazy, sieci i wiedzy o CS2
+- `src/server` - API (Express, MySQL 8), `migrations` - schemat bazy
+- `src/shared` - typy wspólne dla API i strony
+- `web` - strona (React, Vite)
+
+## Uruchomienie lokalne
+
+Wymaga Node 24 i MySQL 8.0. Lokalna baza leży poza repo i działa tylko, gdy ją włączysz:
+
+```
+C:/Users/lukas/source/mysql-dev/mysql-8.0.44-winx64/bin/mysqld.exe --defaults-file=C:/Users/lukas/source/mysql-dev/my.ini --console
+```
+
+Słucha tylko na 127.0.0.1:3307, a `root` nie ma hasła. Nie wystawiaj jej na zewnątrz.
+
+Za pierwszym razem utwórz bazę `tournament_dev` i skopiuj `.env.example` do `.env`. Potem:
+
+```
+npm install
+npm run migrate
+npm run dev:api
+npm run dev:web
+```
+
+Dwie ostatnie komendy działają równolegle. Strona: http://localhost:5173.
+
+`npm run typecheck` sprawdza typy, a `npm test` uruchamia testy. Testy API za każdym
+razem kasują bazę z `TEST_DATABASE_URL`; bez tej zmiennej są pomijane.
+
+## Logowanie i uprawnienia
+
+- Logowanie przez Steam działa bez klucza. `STEAM_API_KEY` dodaje nick i avatar.
+- `DEV_LOGIN=1` pozwala zalogować się lokalnie na dowolny nick. Poza localhostem
+  serwer z tą opcją nie wystartuje.
+- Organizatora nadaje się w bazie: `UPDATE users SET is_organizer = 1 WHERE steam_id = '...'`.
+
+## Na serwerze
+
+`npm run build`, `npm run migrate`, `npm start`. Serwer podaje stronę i API spod jednego
+adresu, a `APP_URL` musi być dokładnie tym adresem.
+
+## Jak działa silnik
+
+Stan etapu to zwykły JSON: rozstawienie, opublikowane pary, wyniki i wycofania.
+Drabinka, tabela i walkowery z wycofań są z niego wyliczane, więc nie mogą się
+z nim rozjechać. Każda operacja zwraca nowy stan albo rzuca `EngineError` z kodem.
+
+- **Single Elimination:** 4-16 drużyn, wolne losy dla najwyżej rozstawionych,
+  opcjonalny mecz o trzecie miejsce.
+- **Swiss:** 16 drużyn (do 3 wygranych lub porażek) albo 8 (do 2).
+  `proposeSwissRound` proponuje pary, `publishSwissRound` je zatwierdza.
+- **Playoffy:** `createPlayoffs` bierze awansujących ze Swiss.
+
+## Zasady, o których trzeba pamiętać
+
+- Korekta zmieniająca zwycięzcę jest odrzucana (`DEPENDENT_STARTED`), gdy mecz
+  zależny już ruszył. `matchIds` wskazuje, co trzeba najpierw zresetować.
+- W Swiss taka korekta **usuwa** późniejsze, nierozpoczęte rundy. Trzeba je
+  ułożyć od nowa.
+- Gdy wycofały się obie drużyny, mecz przegrywa ta, która zrobiła to pierwsza.
+- Silnik nie blokuje korekty w Swiss po utworzeniu playoffów. Przed zapisem
+  warstwa wyżej musi sprawdzić `playoffsMatchSwiss`.
+- Wynik mapy musi być rozstrzygnięty, ale silnik nie sprawdza zasad CS2 (np. 13 rund).

@@ -1,0 +1,33 @@
+import type { Request } from 'express';
+
+export class HttpError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function readCookie(req: Request, name: string): string | null {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const [key, value] = part.trim().split('=', 2);
+    if (key === name && value) return value;
+  }
+  return null;
+}
+
+export function idParam(req: Request, name: string): number {
+  const value = req.params[name];
+  const id = typeof value === 'string' && /^[1-9]\d{0,8}$/.test(value) ? Number(value) : null;
+  if (id === null) throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiej strony.');
+  return id;
+}
+
+export function textField(req: Request, name: string): string {
+  const value: unknown = req.body?.[name];
+  if (typeof value !== 'string') throw new HttpError(400, 'INVALID_INPUT', `Brakuje pola ${name}.`);
+  return value.normalize('NFC').trim();
+}
