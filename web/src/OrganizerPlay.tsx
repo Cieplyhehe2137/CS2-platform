@@ -5,6 +5,7 @@ import { api, messageOf } from './api.ts';
 import { formatDate } from './format.ts';
 import { MatchCard } from './MatchCard.tsx';
 import type { Change } from './MatchCard.tsx';
+import { OrganizerTools } from './OrganizerTools.tsx';
 import { teamNames } from './play-helpers.tsx';
 import type { PlayProps } from './play-helpers.tsx';
 
@@ -14,14 +15,14 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
   const nameOf = teamNames(tournament);
   const { proposal, playoffSeeds } = tournament;
   const reported = tournament.play.flatMap((stage) => stage.matches
-    .filter((match) => match.report)
+    .filter((match) => match.report && match.canJudge)
     .map((match) => ({ stage: stage.position, match })))
     .sort((a, b) => Number(b.match.report!.disputed) - Number(a.match.report!.disputed));
   const teams = tournament.registrations.filter((entry) => entry.status === 'accepted');
 
   return (
     <section>
-      <h2>Panel organizatora</h2>
+      <h2>{tournament.canManage ? 'Panel organizatora' : 'Panel sędziego'}</h2>
       {proposal && (
         <RoundEditor key={JSON.stringify(proposal)} proposal={proposal} standings={tournament.play[0]!.standings}
           nameOf={nameOf} busy={busy} change={change} />
@@ -32,7 +33,7 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
           <h3>Zgłoszone wyniki</h3>
           <div className="matches">
             {reported.map(({ stage, match }) => (
-              <MatchCard key={`${stage}/${match.key}/${match.report!.id}`} stage={stage} match={match} nameOf={nameOf} canManage busy={busy} change={change} open={match.report!.disputed} />
+              <MatchCard key={`${stage}/${match.key}/${match.report!.id}`} stage={stage} match={match} nameOf={nameOf} busy={busy} change={change} open={match.report!.disputed} />
             ))}
           </div>
         </>
@@ -40,7 +41,8 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
       {!proposal && !playoffSeeds && reported.length === 0 && (
         <p className="muted">Nic nie czeka na Twoją decyzję. Wyniki i terminy zmienisz po kliknięciu meczu.</p>
       )}
-      <details>
+      {tournament.canManage && <OrganizerTools tournament={tournament} busy={busy} change={change} />}
+      {tournament.canManage && <details>
         <summary>Wycofanie drużyny</summary>
         <p className="muted">Wycofana drużyna przegrywa nierozegrane mecze walkowerem. Rozegrane zostają bez zmian.</p>
         <ul className="list">
@@ -55,7 +57,7 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
             </li>
           ))}
         </ul>
-      </details>
+      </details>}
       <History tournament={tournament} />
     </section>
   );
@@ -140,7 +142,10 @@ const ACTIONS: Record<string, string> = {
   report: 'Zgłoszenie wyniku',
   confirm: 'Potwierdzenie wyniku',
   dispute: 'Spór',
-  result: 'Decyzja organizatora',
+  result: 'Decyzja o wyniku',
+  roster_change: 'Zmiana składu',
+  judge_add: 'Nowy sędzia',
+  judge_remove: 'Odebranie roli sędziego',
   reset: 'Reset meczu',
   veto: 'Veto za kapitana',
   veto_undo: 'Cofnięcie veta',
@@ -175,7 +180,7 @@ function History({ tournament }: { tournament: PlayProps['tournament'] }) {
           return (
             <li key={id}>
               <span className="muted">{formatDate(createdAt)} · {actor}</span><br />
-              {[ACTIONS[action] ?? action, details.round && `runda ${details.round}`, teams.join(' - '), change, details.note]
+              {[ACTIONS[action] ?? action, details.round && `runda ${details.round}`, teams.join(' - '), details.players?.join(' → '), change, details.note]
                 .filter(Boolean).join(' · ')}
             </li>
           );

@@ -45,7 +45,13 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
 - Logowanie przez Steam działa bez klucza. `STEAM_API_KEY` dodaje nick i avatar.
 - `DEV_LOGIN=1` pozwala zalogować się lokalnie na dowolny nick. Poza localhostem
   serwer z tą opcją nie wystartuje.
-- Organizatora nadaje `npm run organizer -- <SteamID64>`. Ta osoba musi się wcześniej raz zalogować.
+- Administratora nadaje tylko `npm run admin -- <SteamID64>` na serwerze. Ta osoba musi się wcześniej
+  raz zalogować. Na `/administracja` nadaje i odbiera rolę organizatora oraz banuje.
+  `npm run organizer -- <SteamID64>` daje samą rolę organizatora.
+- Ban jest przypisany do SteamID, więc przeżywa usunięcie konta. Blokuje zgłoszenie drużyny,
+  jej przyjęcie i start turnieju, ale nie przerywa trwającego.
+- Organizator dodaje do turnieju sędziów. Sędzia wpisuje wyniki, rozstrzyga spory, cofa veto
+  i ustala terminy, ale nie w meczach drużyny, w której gra lub której jest kapitanem.
 
 - Gracz usuwa konto na `/konto` (`src/server/account.ts`). Jeśli grał w turnieju, zostaje pusty
   wiersz „Usunięty gracz” bez SteamID. Nowa tabela lub kolumna z danymi gracza wymaga zmiany
@@ -67,9 +73,10 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
   w każdej chwili wpisać wynik, walkower albo korektę.
 - Zgłoszenie wyniku oznacza, że mecz ruszył, więc blokuje korekty meczów, od których zależy.
 - Zmiana awansujących ze Swiss kasuje playoffy, w których nic jeszcze nie zagrano.
-- Po starcie nie da się zmienić formatu, drużyn ani składów.
+- Po starcie nie da się zmienić formatu ani drużyn. Skład może awaryjnie zmienić organizator.
 - Zasady CS2 (możliwe wyniki, lista map) są w `src/shared/cs2.ts`.
-- `audit_log` zapisuje start, rundy, wyniki, spory, resety i wycofania.
+- `audit_log` zapisuje start, rundy, wyniki, spory, resety, wycofania, sędziów i zmiany składu.
+  Graczy zapisuje jako numery kont, nigdy z nickiem, żeby usunięcie konta kasowało ślad.
 
 ## Veto map
 

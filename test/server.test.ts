@@ -12,8 +12,9 @@ import type { Config } from '../src/server/config.ts';
 import { createDb, migrate, rows, run, transaction } from '../src/server/db.ts';
 import type { Db } from '../src/server/db.ts';
 import { tournamentPage } from '../src/server/page.ts';
+import { execFileSync } from 'node:child_process';
 import { ACTIVE_DUTY } from '../src/shared/cs2.ts';
-import type { Invite, Session, Team } from '../src/shared/api.ts';
+import type { Account, Invite, Person, Session, Team } from '../src/shared/api.ts';
 import type { Tournament, TournamentSettings, TournamentSummary } from '../src/shared/tournament.ts';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -63,7 +64,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 4);
+    assert.equal((await migrate(url!)).length, 5);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -75,7 +76,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
   beforeEach(async () => {
     steamSays = 'is_valid:true';
     steamCalls = [];
-    for (const table of ['tournaments', 'teams', 'sessions', 'users']) await run(db, `DELETE FROM ${table}`);
+    for (const table of ['tournaments', 'teams', 'sessions', 'users', 'bans']) await run(db, `DELETE FROM ${table}`);
   });
 
   const cookiesOf = (response: Response) =>
@@ -682,7 +683,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     for (const [step, map] of [[2, m3], [3, m4], [4, m5]] as const) assert.equal((await move(b, step, map)).status, 200);
     // Organizator może ruszyć się za kapitana i cofnąć ruch.
     assert.equal((await own('POST', `${at}/veto`, { step: 5, move: m7 })).status, 200);
-    assert.equal(await code(act(a, 'POST', `${at}/veto/undo`, { step: 6, keep: 5 })), '403 NOT_OWNER');
+    assert.equal(await code(act(a, 'POST', `${at}/veto/undo`, { step: 6, keep: 5 })), '403 NOT_JUDGE');
     assert.equal(await code(own('POST', `${at}/veto/undo`, { step: 6, keep: 6 })), '400 INVALID_INPUT');
     assert.equal((await own('POST', `${at}/veto/undo`, { step: 6, keep: 5 })).status, 200);
     await move(a, 5, m6);
@@ -740,7 +741,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.deepEqual([(await match('r1m1')).report!.disputed, (await match('r1m1')).report!.note], [true, 'To my wygraliśmy']);
     assert.equal(await code(act(b, 'POST', `${at}/confirm`, { reportId: id })), '409 REPORT_OUTDATED');
     assert.equal(await code(act(a, 'POST', `${at}/reports`, maps('A'))), '409 DISPUTED');
-    assert.equal(await code(act(a, 'PUT', `${at}/result`, maps('A'))), '403 NOT_OWNER');
+    assert.equal(await code(act(a, 'PUT', `${at}/result`, maps('A'))), '403 NOT_JUDGE');
     assert.equal((await own('PUT', `${at}/result`, { walkover: 'B' })).status, 200);
     const done = await match('r1m1');
     assert.deepEqual([done.winner === done.teamB, done.report], [true, null]);
@@ -875,7 +876,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
       if (proposal!.round === 1) {
         const at = '/stages/1/matches/r1m1/schedule';
         const { a } = await captains('r1m1');
-        assert.equal(await code(act(a, 'PUT', at, { scheduledAt: inDays(1) })), '403 NOT_OWNER');
+        assert.equal(await code(act(a, 'PUT', at, { scheduledAt: inDays(1) })), '403 NOT_JUDGE');
         assert.equal(await code(own('PUT', at, { scheduledAt: 'jutro' })), '400 INVALID_INPUT');
         const time = inDays(1);
         await own('PUT', at, { scheduledAt: time });
@@ -1019,6 +1020,196 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     }
     assert.equal(await code(call('', 'GET', `/invites/${inviteToken}`)), '404 INVITE_NOT_FOUND');
     assert.equal((await call(owner.cookie, 'GET', `${path}/history`)).status, 200);
+  });
+
+  const steamIdOf = async (id: number) =>
+    (await rows<{ steamId: string }>(db, 'SELECT steam_id AS steamId FROM users WHERE id = ?', [id]))[0]!.steamId;
+  /** Administrator nadany tak jak na serwerze: poleceniem. */
+  async function administrator() {
+    const account = await user('admin');
+    execFileSync(process.execPath, ['src/server/grant.ts', 'admin', await steamIdOf(account.id)],
+      { env: { ...process.env, DATABASE_URL: url! }, stdio: 'pipe' });
+    return account;
+  }
+
+  test('administrator nadaje i odbiera rolę organizatora, nikt inny', async () => {
+    const admin = await administrator();
+    const gracz = await user('Jan_Kowalski');
+    const owner = await organizer();
+    const at = `/admin/accounts/${gracz.id}/organizer`;
+    for (const cookie of [gracz.cookie, owner.cookie]) {
+      assert.equal(await code(call(cookie, 'PUT', at, { value: true })), '403 NOT_ADMIN');
+      assert.equal(await code(call(cookie, 'GET', '/admin/accounts')), '403 NOT_ADMIN');
+      assert.equal(await code(call(cookie, 'PUT', `/admin/bans/${STEAM_ID}`, { reason: 'x' })), '403 NOT_ADMIN');
+      assert.equal(await code(call(cookie, 'DELETE', `/admin/bans/${STEAM_ID}`)), '403 NOT_ADMIN');
+    }
+    assert.equal(await code(call('', 'GET', '/admin/accounts')), '401 NOT_LOGGED_IN');
+    assert.equal((await call(admin.cookie, 'PUT', at, { value: true })).status, 204);
+    const me = (await call<Session>(gracz.cookie, 'GET', '/session')).body.user!;
+    assert.deepEqual([me.isOrganizer, me.isAdmin], [true, false]);
+    assert.equal((await call(gracz.cookie, 'POST', '/tournaments', settings())).status, 201);
+    assert.equal((await call(admin.cookie, 'PUT', at, { value: false })).status, 204);
+    assert.equal(await code(call(gracz.cookie, 'POST', '/tournaments', settings())), '403 NOT_ORGANIZER');
+    // Swój istniejący turniej nadal prowadzi.
+    assert.equal((await call(gracz.cookie, 'POST', '/tournaments/zimowy-puchar-lodzi/publish')).status, 200);
+    assert.equal(await code(call(admin.cookie, 'PUT', `/admin/accounts/${admin.id}/organizer`, { value: false })), '409 IS_ADMIN');
+    assert.equal(await code(call(admin.cookie, 'PUT', '/admin/accounts/999999/organizer', { value: true })), '404 NOT_FOUND');
+  });
+
+  test('wyszukiwanie graczy: po nicku i SteamID, tylko dla organizatorów', async () => {
+    const owner = await organizer();
+    const gracz = await user('Żółw_100%');
+    await user('Zolwik');
+    const find = async (query: string, cookie = owner.cookie) => {
+      const found = await call<Person[]>(cookie, 'GET', `/people?q=${encodeURIComponent(query)}`);
+      return found.status === 200 ? found.body.map((person) => person.nick) : found.status;
+    };
+    assert.equal(await find('Żółw', gracz.cookie), 403);
+    assert.deepEqual(await find('w_1'), ['Żółw_100%']);
+    assert.deepEqual(await find('0%'), ['Żółw_100%']);
+    assert.deepEqual(await find('%%'), []);
+    assert.deepEqual(await find("' OR 1=1 -- "), []);
+    const steamId = await steamIdOf(gracz.id);
+    assert.deepEqual(await find(`https://steamcommunity.com/profiles/${steamId}/`), ['Żółw_100%']);
+    assert.equal(await find('x'), 400);
+  });
+
+  test('ban: blokuje zgłoszenie, przyjęcie i start, a wygasły nie', async () => {
+    const admin = await administrator();
+    const { owner, path } = await published(bracket(4));
+    const ban = (id: string, body: object) => call(admin.cookie, 'PUT', `/admin/bans/${id}`, body);
+    const teams = [];
+    for (const name of ['Alfa', 'Beta', 'Gama', 'Delta']) teams.push(await squad(name));
+    const cheater = await steamIdOf(teams[0]!.ids[2]!);
+    for (const body of [{}, { reason: '' }, { reason: 'x', expiresAt: inDays(-1) }]) {
+      assert.equal((await ban(cheater, body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal(await code(ban(await steamIdOf(admin.id), { reason: 'x' })), '409 IS_ADMIN');
+
+    assert.equal((await ban(cheater, { reason: 'Cheaty' })).status, 204);
+    assert.equal(await code(register(path, teams[0]!)), '409 PLAYER_BANNED');
+    assert.equal((await call(admin.cookie, 'DELETE', `/admin/bans/${cheater}`)).status, 204);
+    const ids = [];
+    for (const team of teams) ids.push(idOf((await register(path, team)).body, team));
+    const accept = (id: number) => call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
+
+    await ban(cheater, { reason: 'Cheaty', expiresAt: inDays(1) });
+    assert.equal(await code(accept(ids[0]!)), '409 PLAYER_BANNED');
+    await run(db, 'UPDATE bans SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE');
+    for (const id of ids) assert.equal((await accept(id)).status, 200);
+    await ban(cheater, { reason: 'Cheaty' });
+    assert.equal(await code(call(owner.cookie, 'POST', `${path}/start`)), '409 PLAYER_BANNED');
+
+    // Powód widzi tylko zbanowany i administrator.
+    const player = await user('Alfa-2');
+    assert.deepEqual((await call<Session>(player.cookie, 'GET', '/session')).body.user!.ban, { reason: 'Cheaty', expiresAt: null });
+    assert.ok(!JSON.stringify((await call('', 'GET', `/teams/${teams[0]!.teamId}`)).body).includes('Cheaty'));
+    await ban(STEAM_ID, { reason: 'Bez konta' });
+    const listed = (await call<Account[]>(admin.cookie, 'GET', '/admin/accounts')).body;
+    assert.deepEqual(listed.map((entry) => [entry.nick, entry.ban?.reason ?? null]),
+      [['admin', null], ['Alfa-2', 'Cheaty'], ['organizator', null], ['', 'Bez konta']]);
+
+    // Organizator ratuje start, podmieniając gracza.
+    const sub = await user('zmiennik');
+    assert.equal((await call(owner.cookie, 'PUT', `${path}/registrations/${ids[0]}/players/${player.id}`, { replacementId: sub.id })).status, 200);
+    assert.equal((await call(owner.cookie, 'POST', `${path}/start`)).status, 200);
+  });
+
+  test('ban przeżywa usunięcie konta i ponowne logowanie', async () => {
+    const admin = await administrator();
+    const player = await user('oszust');
+    await call(admin.cookie, 'PUT', `/admin/bans/${await steamIdOf(player.id)}`, { reason: 'Cheaty' });
+    assert.equal((await removeAccount(player.cookie)).status, 204);
+    const again = await user('oszust');
+    assert.notEqual(again.id, player.id);
+    assert.equal((await call<Session>(again.cookie, 'GET', '/session')).body.user!.ban!.reason, 'Cheaty');
+  });
+
+  test('sędzia: wyniki, spory, veto i terminy, ale nie swojego meczu ani ustawień', async () => {
+    const { act, own, match, captains, squads, path } = await running(4, { ...bracket(4), mapPool: ACTIVE_DUTY });
+    const outsider = await user('sedzia');
+    const { teamA } = await match('r1m1');
+    const player = await user(`${(await own('GET', '')).body.registrations.find((entry) => entry.id === teamA)!.team.name}-3`);
+    const { a: captain } = await captains('r1m2');
+    const captainId = [...squads.values()].find((team) => team.cookie === captain)!.id;
+    const one = '/stages/1/matches/r1m1';
+    const two = '/stages/1/matches/r1m2';
+    assert.equal(await code(act(outsider.cookie, 'PUT', `${one}/result`, maps('A'))), '403 NOT_JUDGE');
+    assert.equal(await code(act(outsider.cookie, 'PUT', `/judges/${outsider.id}`)), '403 NOT_OWNER');
+    for (const id of [outsider.id, player.id, captainId]) assert.equal((await own('PUT', `/judges/${id}`)).status, 200);
+    await own('PUT', `/judges/${outsider.id}`);
+    assert.equal(await code(own('PUT', '/judges/999999')), '404 NOT_FOUND');
+    assert.equal((await act('', 'GET', '')).body.judges.length, 3);
+
+    assert.equal(await code(act(player.cookie, 'PUT', `${one}/result`, maps('A'))), '403 OWN_MATCH');
+    assert.equal(await code(act(captain, 'PUT', `${two}/result`, maps('A'))), '403 OWN_MATCH');
+    const seen = (await act(player.cookie, 'GET', '')).body;
+    assert.deepEqual([seen.canJudge, seen.canManage, ...seen.play[0]!.matches.map((entry) => entry.canJudge)], [true, false, false, true, true]);
+    // Sędzia-kapitan w swoim meczu nadal rusza się tylko za siebie, a w cudzym za każdego.
+    const { next } = (await match('r1m2')).veto!;
+    const mine = await act(captain, 'POST', `${two}/veto`, { step: 0, move: 'Nuke' });
+    assert.equal(mine.status, next!.team === 'A' ? 200 : 403);
+    assert.equal((await act(captain, 'POST', `${one}/veto`, { step: 0, move: 'Nuke' })).status, 200);
+    assert.equal((await act(outsider.cookie, 'POST', `${one}/veto/undo`, { step: 1, keep: 0 })).status, 200);
+    assert.equal((await act(outsider.cookie, 'PUT', `${one}/schedule`, { scheduledAt: inDays(1) })).status, 200);
+    assert.equal((await act(player.cookie, 'PUT', `${two}/result`, maps('A'))).status, 200);
+    assert.equal((await act(outsider.cookie, 'POST', `${two}/reset`)).status, 200);
+    assert.equal((await act(outsider.cookie, 'GET', '/history')).status, 200);
+
+    const team = [...squads.keys()][0];
+    for (const [method, suffix, body] of [
+      ['PUT', `/registrations/${team}/withdrawal`, { withdrawn: true }],
+      ['PUT', `/registrations/${team}/players/${player.id}`, { replacementId: outsider.id }],
+      ['POST', '/announcements', { text: 'x' }], ['DELETE', `/judges/${player.id}`, undefined],
+    ] as const) assert.equal(await code(act(outsider.cookie, method, suffix, body)), '403 NOT_OWNER', suffix);
+    assert.equal((await own('DELETE', `/judges/${outsider.id}`)).status, 200);
+    assert.equal(await code(act(outsider.cookie, 'PUT', `${two}/result`, maps('A'))), '403 NOT_JUDGE');
+    assert.equal((await call(outsider.cookie, 'GET', `${path}/history`)).status, 403);
+  });
+
+  test('awaryjna zmiana składu działa po starcie, a historia nie przechowuje nicku', async () => {
+    const { own, squads } = await running(4, bracket(4));
+    const [[id, team], [, rival]] = [...squads] as [[number, Squad], [number, Squad]];
+    const change = (out: number, into: number) => own('PUT', `/registrations/${id}/players/${out}`, { replacementId: into });
+    const roster = async () => (await own('GET', '')).body.registrations.find((entry) => entry.id === id)!.players;
+    const fresh = await user('Ratownik');
+    assert.equal(await code(change(team.ids[1]!, rival.ids[1]!)), '409 PLAYER_TAKEN');
+    assert.equal(await code(change(team.ids[1]!, team.ids[2]!)), '400 INVALID_INPUT');
+    assert.equal(await code(change(rival.ids[1]!, fresh.id)), '404 NOT_IN_ROSTER');
+    assert.equal(await code(change(team.ids[1]!, 999999)), '404 NOT_FOUND');
+    assert.equal((await change(team.ids[1]!, fresh.id)).status, 200);
+    assert.equal(await code(change(team.ids[1]!, fresh.id)), '404 NOT_IN_ROSTER');
+    assert.deepEqual([(await roster()).length, (await roster()).some((player) => player.id === fresh.id)], [5, true]);
+    // Drużyna na stronie zostaje bez zmian.
+    assert.equal((await rows(db, 'SELECT user_id FROM team_members WHERE user_id = ?', [fresh.id])).length, 0);
+
+    // Rezerwowy i gracz zamieniają się rolami.
+    await run(db, "UPDATE registration_players SET role = 'substitute' WHERE user_id = ?", [fresh.id]);
+    assert.equal((await change(team.ids[2]!, fresh.id)).status, 200);
+    const roles = new Map((await roster()).map((player) => [player.id, player.role]));
+    assert.deepEqual([roles.get(fresh.id), roles.get(team.ids[2]!)], ['player', 'substitute']);
+
+    const entry = async () => ((await own('GET', '/history')).body as unknown as { action: string; details: { players: string[] } }[])[0]!;
+    assert.equal((await entry()).action, 'roster_change');
+    assert.equal((await entry()).details.players[1], 'Ratownik');
+    assert.equal((await removeAccount(fresh.cookie)).status, 204);
+    assert.equal((await entry()).details.players[1], 'Usunięty gracz');
+    assert.ok(!JSON.stringify(await rows(db, 'SELECT * FROM audit_log')).includes('Ratownik'));
+  });
+
+  test('ogłoszenia: dodaje i usuwa organizator, widzą wszyscy', async () => {
+    const { owner, path } = await published();
+    const post = (text: unknown) => call<Tournament>(owner.cookie, 'POST', `${path}/announcements`, { text });
+    assert.equal((await post('')).status, 400);
+    assert.equal((await post('x'.repeat(1001))).status, 400);
+    assert.equal((await post('Start o 18:00')).status, 201);
+    await post('Zmiana: start o 19:00\n<b>Uwaga</b>');
+    const seen = (await call<Tournament>('', 'GET', path)).body.announcements;
+    assert.deepEqual(seen.map((entry) => entry.text), ['Zmiana: start o 19:00\n<b>Uwaga</b>', 'Start o 18:00']);
+    assert.equal((await call(owner.cookie, 'DELETE', `${path}/announcements/${seen[0]!.id}`)).status, 200);
+    assert.equal((await call<Tournament>('', 'GET', path)).body.announcements.length, 1);
+    for (let i = 0; i < 19; i++) await post(`nr ${i}`);
+    assert.equal(await code(post('o jedno za dużo') as never), '409 TOO_MANY_ANNOUNCEMENTS');
   });
 
   test('przyjęte drużyny dostają kolejne numery rozstawienia', async () => {

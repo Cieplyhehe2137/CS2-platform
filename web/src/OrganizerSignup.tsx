@@ -4,6 +4,7 @@ import { allowsTeamCount } from '../../src/shared/tournament.ts';
 import type { Registration, Tournament } from '../../src/shared/tournament.ts';
 import { api, messageOf } from './api.ts';
 import type { PlayProps } from './play-helpers.tsx';
+import { OrganizerTools } from './OrganizerTools.tsx';
 import { TeamRow } from './TeamsTab.tsx';
 import { TournamentForm } from './TournamentForm.tsx';
 
@@ -33,7 +34,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
   const start = () => {
     const question = pending.length > 0
       ? `Wystartować turniej? Zapisy się zakończą, a oczekujące zgłoszenia (${pending.length}) zostaną odrzucone.`
-      : 'Wystartować turniej? Potem nie zmienisz formatu, drużyn ani składów.';
+      : 'Wystartować turniej? Potem nie zmienisz formatu ani drużyn, a skład tylko awaryjnie.';
     if (window.confirm(question)) void change('POST', '/start');
   };
   const move = (index: number, step: number) => {
@@ -105,6 +106,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
           </ul>
         </>
       )}
+      <OrganizerTools tournament={tournament} busy={busy} change={change} />
     </section>
   );
 }

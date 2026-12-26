@@ -1,4 +1,4 @@
-import type { MemberRole, TeamSummary } from './api.ts';
+import type { MemberRole, Person, TeamSummary } from './api.ts';
 import type { BestOf } from '../engine/match.ts';
 import type { RoundProposalView, StageView } from './play.ts';
 
@@ -49,6 +49,11 @@ export interface Tournament extends TournamentSummary {
   mapPool: string[] | null;
   organizer: string;
   canManage: boolean;
+  /** Organizator albo sędzia. */
+  canJudge: boolean;
+  judges: Pick<Person, 'id' | 'nick' | 'avatar'>[];
+  /** Od najnowszego. */
+  announcements: { id: number; text: string; createdAt: string }[];
   /**
    * Przyjęte drużyny w kolejności rozstawienia, potem reszta. Oczekujące
    * i odrzucone widzą tylko organizator i kapitan danej drużyny.
@@ -62,6 +67,9 @@ export interface Tournament extends TournamentSummary {
   playoffSeeds: number[] | null;
 }
 
+export const MAX_JUDGES = 10;
+export const MAX_ANNOUNCEMENTS = 20;
+export const MAX_ANNOUNCEMENT = 1000;
 export const MIN_TEAMS = 4;
 export const MAX_TEAMS = 16;
 

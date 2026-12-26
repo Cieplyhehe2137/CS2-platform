@@ -8,13 +8,17 @@ import {
 import type { EngineErrorCode, MapScore, Match, MatchAction, MatchResult, Pairing, Side } from '../engine/index.ts';
 import { isPossibleScore, MAPS } from '../shared/cs2.ts';
 import type { HistoryEntry } from '../shared/play.ts';
+import { assertNotBanned } from './admin.ts';
+import { audit } from './audit.ts';
+import type { AuditDetails } from './audit.ts';
 import { allowsTeamCount } from '../shared/tournament.ts';
 import type { Tournament } from '../shared/tournament.ts';
 import type { Veto, VetoMove } from '../shared/veto.ts';
+import { DELETED_NICK } from './account.ts';
 import { currentUser } from './auth.ts';
 import type { User } from './auth.ts';
 import { fromJson, rows, run } from './db.ts';
-import type { Db } from './db.ts';
+import type { Db, Queryable } from './db.ts';
 import { dateValue, HttpError, textField } from './http.ts';
 import { loadStages, loadVetoes, matchesOf, openReports, saveState, vetoOf } from './play-state.ts';
 import type { OpenReport, Stage, StageState } from './play-state.ts';
@@ -62,7 +66,8 @@ interface MatchContext {
   tx: PoolConnection;
   user: User;
   tournamentId: number;
-  isOwner: boolean;
+  /** Organizator albo sędzia, który nie gra w tym meczu. */
+  canJudge: boolean;
   stages: Stage[];
   stage: Stage;
   state: StageState;
@@ -74,7 +79,7 @@ interface MatchContext {
   /** Strona, której kapitanem jest zalogowany gracz. */
   mySide: () => Promise<Side>;
   apply: (action: MatchAction) => Promise<void>;
-  log: (action: string, details?: HistoryEntry['details']) => Promise<void>;
+  log: (action: string, details?: AuditDetails) => Promise<void>;
 }
 
 export function playRouter(db: Db): Router {
@@ -91,9 +96,18 @@ export function playRouter(db: Db): Router {
     return names;
   }
 
-  const log = (tx: PoolConnection, tournamentId: number, user: User, action: string, details: HistoryEntry['details']) =>
-    run(tx, 'INSERT INTO audit_log (tournament_id, actor_id, action, details) VALUES (?, ?, ?, ?)',
-      [tournamentId, user.id, action, JSON.stringify(details)]);
+  const log = (tx: PoolConnection, tournamentId: number, user: User, action: string, details: AuditDetails) =>
+    audit(tx, tournamentId, user.id, action, details);
+
+  const isJudge = async (source: Queryable, tournamentId: number, userId: number) =>
+    (await rows(source, 'SELECT user_id FROM tournament_judges WHERE tournament_id = ? AND user_id = ?', [tournamentId, userId])).length > 0;
+
+  /** Czy ktoś gra w jednej z drużyn meczu albo jest jej kapitanem. */
+  const playsIn = async (tx: PoolConnection, { teamA, teamB }: Match, userId: number) => (await rows(tx, `
+    SELECT r.id FROM registrations r JOIN teams t ON t.id = r.team_id
+    WHERE r.id IN (?, ?) AND (t.captain_id = ? OR EXISTS (
+      SELECT 1 FROM registration_players p WHERE p.registration_id = r.id AND p.user_id = ?))`,
+  [Number(teamA), Number(teamB), userId, userId])).length > 0;
 
   /** `edit`, które tłumaczy błędy silnika i nazywa mecze blokujące zmianę. */
   async function play(...args: Parameters<typeof edit>): Promise<Tournament> {
@@ -111,18 +125,27 @@ export function playRouter(db: Db): Router {
   const matchLabel = (key: string) =>
     key.replace(/^r(\d+)m(\d+)$/, 'runda $1, mecz $2').replace('third', 'mecz o 3. miejsce');
 
-  const onMatch = (req: Request, access: 'owner' | 'anyone', work: (context: MatchContext) => Promise<void>) =>
-    play(req, access, async (tx, tournament, user) => {
+  const onMatch = (req: Request, access: 'judge' | 'anyone', work: (context: MatchContext) => Promise<void>) =>
+    play(req, 'anyone', async (tx, tournament, user) => {
+      const isOwner = tournament.ownerId === user.id;
+      const judge = isOwner || await isJudge(tx, tournament.id, user.id);
+      if (access === 'judge' && !judge) {
+        throw new HttpError(403, 'NOT_JUDGE', 'Mogą to zrobić tylko organizator i sędziowie tego turnieju.');
+      }
       const stages = await loadStages(tx, tournament.id);
       const stage = stages.find((candidate) => String(candidate.position) === req.params.stage);
       const state = stage?.state;
       const match = state && matchesOf(state).find((candidate) => candidate.id === req.params.key);
       if (!stage || !state || !match) throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiego meczu.');
+      const canJudge = isOwner || (judge && !await playsIn(tx, match, user.id));
+      if (access === 'judge' && !canJudge) {
+        throw new HttpError(403, 'OWN_MATCH', 'Nie możesz sędziować meczu swojej drużyny.');
+      }
       const report = (await openReports(tx, stage.id)).find((candidate) => candidate.matchKey === match.id);
       const moves = (await loadVetoes(tx, stage.id)).find((entry) => entry.matchKey === match.id)?.moves;
       await work({
         tx, user, stages, stage, state, match, report,
-        isOwner: tournament.ownerId === user.id,
+        canJudge,
         veto: vetoOf(state, match, tournament.mapPool, moves),
         moves: moves ?? [],
         mapPool: tournament.mapPool,
@@ -159,6 +182,10 @@ export function playRouter(db: Db): Router {
       if (!first || !allowsTeamCount(stages.map((stage) => stage.config), accepted.length)) {
         throw new HttpError(409, 'WRONG_TEAM_COUNT', `Przy ${accepted.length} przyjętych drużynach ten format nie ruszy.`);
       }
+      const players = await rows<{ userId: number }>(tx, `
+        SELECT p.user_id AS userId FROM registration_players p JOIN registrations r ON r.id = p.registration_id
+        WHERE r.tournament_id = ? AND r.status = 'accepted'`, [tournament.id]);
+      await assertNotBanned(tx, players.map((player) => player.userId));
       const teams = accepted.map(({ id }) => String(id));
       const state = first.config.format === 'swiss'
         ? createSwiss({ ...first.config, teams }) : createSingleElimination({ ...first.config, teams });
@@ -239,13 +266,13 @@ export function playRouter(db: Db): Router {
     : run(tx, 'REPLACE INTO match_vetoes (stage_id, match_key, team_a, team_b, moves) VALUES (?, ?, ?, ?, ?)',
       [stage.id, match.id, Number(match.teamA), Number(match.teamB), JSON.stringify(moves)]));
 
-  // Rusza się kapitan, na którego kolej. Organizator może to zrobić za każdego z nich.
+  // Rusza się kapitan, na którego kolej. Organizator i sędzia mogą to zrobić za każdego z nich.
   router.post(`${MATCH}/veto`, async (req, res) => {
     const move: unknown = req.body?.move;
     if (typeof move !== 'string') throw invalid('Wybierz mapę albo stronę.');
     res.json(await onMatch(req, 'anyone', async (context) => {
-      const { isOwner, mySide, state, match, moves, mapPool } = context;
-      const side = isOwner ? null : await mySide();
+      const { canJudge, mySide, state, match, moves, mapPool } = context;
+      const side = canJudge ? null : await mySide();
       const { next, available } = currentVeto(req, context);
       if (!next) throw new HttpError(409, 'VETO_DONE', 'Veto w tym meczu już się skończyło.');
       if (side && side !== next.team) throw new HttpError(403, 'NOT_YOUR_TURN', 'Teraz ruch ma drużyna rywali.');
@@ -253,14 +280,14 @@ export function playRouter(db: Db): Router {
       const veto = vetoOf(state, match, mapPool, updated);
       if (!veto) throw invalid(next.type === 'side' ? 'Wybierz CT albo T.' : `Wybierz jedną z map: ${available.join(', ')}.`);
       await saveMoves(context, updated);
-      if (isOwner) await context.log('veto', { note: describeStep(veto.steps.at(-1)!) });
+      if (canJudge) await context.log('veto', { note: describeStep(veto.steps.at(-1)!) });
     }));
   });
 
   // `keep`: ile ruchów zostaje; 0 zaczyna veto od nowa.
   router.post(`${MATCH}/veto/undo`, async (req, res) => {
     const keep: unknown = req.body?.keep;
-    res.json(await onMatch(req, 'owner', async (context) => {
+    res.json(await onMatch(req, 'judge', async (context) => {
       const { steps } = currentVeto(req, context);
       if (typeof keep !== 'number' || !Number.isInteger(keep) || keep < 0 || keep >= steps.length) {
         throw invalid('Nie ma czego cofnąć.');
@@ -272,7 +299,7 @@ export function playRouter(db: Db): Router {
 
   router.put(`${MATCH}/schedule`, async (req, res) => {
     const scheduledAt = req.body?.scheduledAt === null ? null : dateValue(req.body?.scheduledAt);
-    res.json(await onMatch(req, 'owner', async ({ tx, stage, match }) => {
+    res.json(await onMatch(req, 'judge', async ({ tx, stage, match }) => {
       if (scheduledAt) {
         await run(tx, 'REPLACE INTO match_schedule (stage_id, match_key, scheduled_at) VALUES (?, ?, ?)',
           [stage.id, match.id, scheduledAt]);
@@ -285,14 +312,14 @@ export function playRouter(db: Db): Router {
   // Decyzja organizatora: wpisuje, rozstrzyga spór albo koryguje.
   router.put(`${MATCH}/result`, async (req, res) => {
     const result = parseResult(req.body);
-    res.json(await onMatch(req, 'owner', async ({ match, apply, log: record }) => {
+    res.json(await onMatch(req, 'judge', async ({ match, apply, log: record }) => {
       await apply({ type: match.status === 'finished' ? 'correct' : 'report', result });
       await record('result', { before: match.result, after: result });
     }));
   });
 
   router.post(`${MATCH}/reset`, async (req, res) => {
-    res.json(await onMatch(req, 'owner', async ({ match, apply, log: record }) => {
+    res.json(await onMatch(req, 'judge', async ({ match, apply, log: record }) => {
       await apply({ type: 'reset' });
       await record('reset', { before: match.result });
     }));
@@ -361,15 +388,23 @@ export function playRouter(db: Db): Router {
   router.get('/tournaments/:slug/history', async (req, res) => {
     const user = await currentUser(db, req);
     const tournament = await find(db, slugParam(req), user);
-    if (tournament.ownerId !== user?.id) {
-      throw new HttpError(403, 'NOT_OWNER', 'Historię widzi tylko organizator tego turnieju.');
+    if (!user || (tournament.ownerId !== user.id && !await isJudge(db, tournament.id, user.id))) {
+      throw new HttpError(403, 'NOT_JUDGE', 'Historię widzą tylko organizator i sędziowie tego turnieju.');
     }
-    const found = await rows<Omit<HistoryEntry, 'createdAt'> & { createdAt: Date }>(db, `
+    const found = await rows<{ id: number; actor: string; action: string; details: AuditDetails; createdAt: Date }>(db, `
       SELECT a.id, u.nick AS actor, a.action, a.details, a.created_at AS createdAt
       FROM audit_log a JOIN users u ON u.id = a.actor_id
       WHERE a.tournament_id = ? ORDER BY a.id DESC LIMIT 200`, [tournament.id]);
-    res.json(found.map((entry): HistoryEntry => ({
-      ...entry, details: fromJson(entry.details), createdAt: entry.createdAt.toISOString(),
+    const entries = found.map((entry) => ({ ...entry, details: fromJson(entry.details) }));
+    const ids = [...new Set(entries.flatMap(({ details }) => details.playerIds ?? []))];
+    const people = ids.length === 0 ? [] : await rows<{ id: number; nick: string }>(db,
+      `SELECT id, nick FROM users WHERE id IN (${ids.map(() => '?').join(', ')})`, ids);
+    res.json(entries.map(({ details: { playerIds, ...details }, ...entry }): HistoryEntry => ({
+      ...entry,
+      createdAt: entry.createdAt.toISOString(),
+      details: playerIds
+        ? { ...details, players: playerIds.map((id) => people.find((person) => person.id === id)?.nick ?? DELETED_NICK) }
+        : details,
     })));
   });
 

@@ -18,7 +18,9 @@ export interface MatchView {
   scheduledAt: string | null;
   /** Strona, której kapitanem jest oglądający. */
   mySide: Side | null;
-  /** Zgłoszony wynik; widzą go organizator i kapitanowie meczu. */
+  /** Czy oglądający może wpisywać wynik i rozstrzygać: organizator albo sędzia spoza obu drużyn. */
+  canJudge: boolean;
+  /** Zgłoszony wynik; widzą go organizator, sędziowie i kapitanowie meczu. */
   report: ReportView | null;
   /** Widoczne dla wszystkich; null, gdy tego meczu veto nie dotyczy. */
   veto: Veto | null;
@@ -65,6 +67,8 @@ export interface HistoryEntry {
     before?: MatchResult | null;
     after?: MatchResult | null;
     note?: string;
+    /** Obecne nicki graczy, których dotyczy wpis. */
+    players?: string[];
   };
   createdAt: string;
 }

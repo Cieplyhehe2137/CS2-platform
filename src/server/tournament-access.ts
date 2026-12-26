@@ -69,7 +69,7 @@ export function tournamentAccess(db: Db) {
   async function show(slug: string, viewer: User | null): Promise<Tournament> {
     const row = await find(db, slug, viewer);
     const canManage = row.ownerId === viewer?.id;
-    const [stages, registrations, teams, players] = await Promise.all([
+    const [stages, registrations, teams, players, judges, announcements] = await Promise.all([
       loadStages(db, row.id),
       rows<{ id: number; teamId: number; status: RegistrationStatus }>(db, `
         SELECT id, team_id AS teamId, status FROM registrations WHERE tournament_id = ?
@@ -79,11 +79,25 @@ export function tournamentAccess(db: Db) {
         SELECT p.registration_id AS registrationId, u.id, u.nick, p.role
         FROM registration_players p JOIN users u ON u.id = p.user_id
         WHERE p.tournament_id = ? ORDER BY p.role, u.nick`, [row.id]),
+      rows<Tournament['judges'][number]>(db, `
+        SELECT u.id, u.nick, u.avatar FROM tournament_judges j JOIN users u ON u.id = j.user_id
+        WHERE j.tournament_id = ? ORDER BY u.nick, u.id`, [row.id]),
+      rows<{ id: number; text: string; createdAt: Date }>(db, `
+        SELECT id, body AS text, created_at AS createdAt FROM announcements
+        WHERE tournament_id = ? ORDER BY id DESC`, [row.id]),
     ]);
+    const isJudge = judges.some((judge) => judge.id === viewer?.id);
+    const captainOf = (teamId: number) => teams.find((team) => team.id === teamId)?.captainId;
+    const own = new Set(registrations
+      .filter(({ id, teamId }) => viewer && (captainOf(teamId) === viewer.id
+        || players.some((player) => player.registrationId === id && player.id === viewer.id)))
+      .map(({ id }) => String(id)));
     const play = await playView(db, stages, row.mapPool, {
       canManage,
       viewerId: viewer?.id ?? null,
-      captains: new Map(registrations.map(({ id, teamId }) => [id, teams.find((team) => team.id === teamId)?.captainId])),
+      captains: new Map(registrations.map(({ id, teamId }) => [id, captainOf(teamId)])),
+      canJudge: ({ teamA, teamB }) => canManage
+        || (isJudge && [teamA, teamB].every((team) => team === null || !own.has(team))),
     });
     const teamById = new Map(teams.map((team) => [team.id, team]));
     return {
@@ -91,6 +105,9 @@ export function tournamentAccess(db: Db) {
       rules: row.rules,
       organizer: row.organizer,
       canManage,
+      canJudge: canManage || isJudge,
+      judges,
+      announcements: announcements.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
       mapPool: row.mapPool,
       stages: stages.map((stage) => stage.config),
       ...play.view,
@@ -118,7 +135,7 @@ export function tournamentAccess(db: Db) {
     req: Request,
     access: 'owner' | 'anyone',
     work: (tx: PoolConnection, tournament: TournamentRow, user: User) => Promise<void>,
-    phase: 'signup' | 'play' = 'signup',
+    phase: 'signup' | 'play' | 'any' = 'signup',
   ): Promise<Tournament> {
     const user = await requireUser(db, req);
     const slug = slugParam(req);

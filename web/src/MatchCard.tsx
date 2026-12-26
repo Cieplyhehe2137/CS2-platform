@@ -23,7 +23,6 @@ export interface MatchCardProps {
   /** Podpis nad drużynami, np. nazwa rundy. */
   label?: string | undefined;
   nameOf: (team: number | null) => string;
-  canManage: boolean;
   busy: boolean;
   change: Change;
   open?: boolean;
@@ -152,12 +151,12 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
   );
 }
 
-export function MatchCard({ stage, match, label, nameOf, canManage, busy, change, open = false }: MatchCardProps) {
+export function MatchCard({ stage, match, label, nameOf, busy, change, open = false }: MatchCardProps) {
   const [disputing, setDisputing] = useState(false);
   const [note, setNote] = useState('');
   const names: [string, string] = [nameOf(match.teamA), nameOf(match.teamB)];
   const path = `/stages/${stage}/matches/${match.key}`;
-  const { report, mySide, result, veto } = match;
+  const { report, mySide, result, veto, canJudge } = match;
   const playable = match.status === 'ready' || match.status === 'live';
   const saved = report?.result ?? result;
   // Gdy organizator wpisał inne mapy niż w vecie, wraca zwykła lista.
@@ -168,8 +167,8 @@ export function MatchCard({ stage, match, label, nameOf, canManage, busy, change
 
   const head = <MatchHead match={match} nameOf={nameOf} label={label} />;
   const myMove = veto?.next != null && match.status === 'ready' && veto.next.team === mySide;
-  const className = myMove || (report && (canManage ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
-  const hasBody = result !== null || (veto !== null && veto.steps.length > 0) || (playable && mySide) || (canManage && match.status !== 'bye');
+  const className = myMove || (report && (canJudge ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
+  const hasBody = result !== null || (veto !== null && veto.steps.length > 0) || (playable && mySide) || (canJudge && match.status !== 'bye');
   if (!hasBody) return <div className={className}>{head}</div>;
 
   return (
@@ -177,7 +176,7 @@ export function MatchCard({ stage, match, label, nameOf, canManage, busy, change
       <summary>{head}</summary>
       <div className="body">
         {result && <Maps result={result} names={names} />}
-        {veto && <VetoPanel match={match} veto={veto} path={path} names={names} canManage={canManage} busy={busy} change={change} />}
+        {veto && <VetoPanel match={match} veto={veto} path={path} names={names} canJudge={canJudge} busy={busy} change={change} />}
         {report && (
           <div>
             <p className="muted">Wynik zgłoszony przez {names[report.side === 'A' ? 0 : 1]}:</p>
@@ -185,7 +184,7 @@ export function MatchCard({ stage, match, label, nameOf, canManage, busy, change
             {report.disputed && <p>Spór: {report.note}</p>}
           </div>
         )}
-        {mySide && report?.disputed && !canManage && <p className="muted">Wynik rozstrzygnie organizator.</p>}
+        {mySide && report?.disputed && !canJudge && <p className="muted">Wynik rozstrzygnie organizator albo sędzia.</p>}
         {mySide && report && !report.disputed && !mine && (
           <>
             <div className="map-row">
@@ -195,17 +194,17 @@ export function MatchCard({ stage, match, label, nameOf, canManage, busy, change
             {disputing && (
               <form onSubmit={(e) => { e.preventDefault(); void change('POST', `${path}/dispute`, { reportId: report.id, note }); }}>
                 <label>Co się nie zgadza?<textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3} required /></label>
-                <button disabled={busy}>Wyślij do organizatora</button>
+                <button disabled={busy}>Zgłoś spór</button>
               </form>
             )}
           </>
         )}
         {mySide && playable && mine && !report?.disputed && <p className="muted">Czekamy na odpowiedź rywali. Możesz jeszcze poprawić wynik.</p>}
-        {mySide && playable && !veto?.next && (!report || (mine && !report.disputed)) && !canManage && (
+        {mySide && playable && !veto?.next && (!report || (mine && !report.disputed)) && !canJudge && (
           <ResultForm key={formKey} bestOf={match.bestOf} initial={saved} fixedMaps={fixedMaps} names={names} busy={busy} label={report ? 'Popraw zgłoszenie' : 'Zgłoś wynik'}
             onSubmit={(maps) => change('POST', `${path}/reports`, { maps })} />
         )}
-        {canManage && (
+        {canJudge && (
           <>
             {match.status !== 'finished' && (
               <ScheduleForm key={match.scheduledAt} value={match.scheduledAt} busy={busy}

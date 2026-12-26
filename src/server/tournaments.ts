@@ -9,6 +9,7 @@ import { MAPS } from '../shared/cs2.ts';
 import { allowsTeamCount } from '../shared/tournament.ts';
 import type { StageConfig } from '../shared/tournament.ts';
 import { POOL_SIZE } from '../shared/veto.ts';
+import { assertNotBanned } from './admin.ts';
 import { currentUser, requireUser } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
 import type { Db } from './db.ts';
@@ -103,6 +104,7 @@ async function copyRoster(tx: PoolConnection, tournamentId: number, registration
   if (taken) {
     throw new HttpError(409, 'PLAYER_TAKEN', `${taken.nick} gra już w tym turnieju w drużynie ${taken.otherTeam}.`);
   }
+  await assertNotBanned(tx, members.map((member) => member.userId));
   await run(tx, 'DELETE FROM registration_players WHERE registration_id = ?', [registrationId]);
   for (const { userId, role } of members) {
     await run(tx, `INSERT INTO registration_players (registration_id, tournament_id, user_id, role)
@@ -252,6 +254,9 @@ export function tournamentsRouter(db: Db): Router {
         throw new HttpError(409, 'TOURNAMENT_FULL', `Wszystkie miejsca (${maxTeams}) są zajęte.`);
       }
       if (registration.status === 'rejected') await copyRoster(tx, id, registration.id, registration.teamId);
+      const players = await rows<{ userId: number }>(tx,
+        'SELECT user_id AS userId FROM registration_players WHERE registration_id = ?', [registration.id]);
+      await assertNotBanned(tx, players.map((player) => player.userId));
       // Bez COALESCE w SQL: MariaDB zwraca wtedy tekst i dodawanie skleja cyfry.
       const [last] = await rows<{ seed: number | null }>(tx,
         'SELECT MAX(seed) AS seed FROM registrations WHERE tournament_id = ?', [id]);

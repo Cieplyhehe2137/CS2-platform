@@ -19,6 +19,7 @@ export interface User {
   nick: string;
   avatar: string | null;
   isOrganizer: boolean;
+  isAdmin: boolean;
 }
 
 const hash = (token: string) => createHash('sha256').update(token).digest();
@@ -26,11 +27,11 @@ const hash = (token: string) => createHash('sha256').update(token).digest();
 export async function currentUser(db: Db, req: Request): Promise<User | null> {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return null;
-  const [user] = await rows<Omit<User, 'isOrganizer'> & { isOrganizer: number }>(db, `
-    SELECT u.id, u.nick, u.avatar, u.is_organizer AS isOrganizer
+  const [user] = await rows<Omit<User, 'isOrganizer' | 'isAdmin'> & { isOrganizer: number; isAdmin: number }>(db, `
+    SELECT u.id, u.nick, u.avatar, u.is_organizer AS isOrganizer, u.is_admin AS isAdmin
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()`, [hash(token)]);
-  return user ? { ...user, isOrganizer: user.isOrganizer === 1 } : null;
+  return user ? { ...user, isOrganizer: user.isOrganizer === 1, isAdmin: user.isAdmin === 1 } : null;
 }
 
 export async function requireUser(db: Db, req: Request): Promise<User> {
@@ -65,6 +66,7 @@ export function authRouter(db: Db, config: Config, fetchFn: typeof fetch): Route
       profile !== null, profile?.nick ?? null, profile !== null, profile?.avatar ?? null]);
     const token = randomBytes(32).toString('base64url');
     await run(db, 'DELETE FROM sessions WHERE expires_at <= UTC_TIMESTAMP()');
+    await run(db, 'DELETE FROM bans WHERE expires_at <= UTC_TIMESTAMP()');
     await run(db, `
       INSERT INTO sessions (token_hash, user_id, expires_at)
       SELECT ?, id, UTC_TIMESTAMP() + INTERVAL ${SESSION_DAYS} DAY FROM users WHERE steam_id = ?`,

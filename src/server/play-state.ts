@@ -122,6 +122,7 @@ export async function saveState(
 
 export async function playView(db: Queryable, stages: Stage[], mapPool: string[] | null, viewer: {
   canManage: boolean;
+  canJudge: (match: Match) => boolean;
   viewerId: number | null;
   /** Kapitan każdego zgłoszenia. */
   captains: Map<number, number | undefined>;
@@ -156,7 +157,8 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
       ),
       matches: matches.map((match) => {
         const mySide = isMine(match.teamA) ? 'A' : isMine(match.teamB) ? 'B' : null;
-        const report = viewer.canManage || mySide
+        const canJudge = viewer.canJudge(match);
+        const report = canJudge || mySide
           ? reports.find((candidate) => candidate.matchKey === match.id) : undefined;
         const reportView: ReportView | null = report ? {
           id: report.id, side: report.side, result: report.result, disputed: report.status === 'disputed', note: report.note,
@@ -174,6 +176,7 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
           automatic: match.automatic,
           scheduledAt: schedule.find((entry) => entry.matchKey === match.id)?.scheduledAt.toISOString() ?? null,
           mySide,
+          canJudge,
           report: reportView,
           veto: vetoOf(state, match, mapPool, vetoes.find((entry) => entry.matchKey === match.id)?.moves),
         };
