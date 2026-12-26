@@ -1,6 +1,6 @@
 export type TeamId = string;
 export type Side = 'A' | 'B';
-export type BestOf = 1 | 3;
+export type BestOf = 1 | 3 | 5;
 
 export interface MapScore {
   a: number;

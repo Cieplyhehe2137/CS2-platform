@@ -4,6 +4,7 @@ import type { Tournament } from '../../src/shared/tournament.ts';
 import { BracketTab } from './BracketTab.tsx';
 import { formatDate, statusLabel } from './format.ts';
 import { MatchesTab } from './MatchesTab.tsx';
+import { StreamLink } from './MatchRoom.tsx';
 import { OrganizerPlay } from './OrganizerPlay.tsx';
 import { OrganizerSignup } from './OrganizerSignup.tsx';
 import { OverviewTab } from './OverviewTab.tsx';
@@ -35,8 +36,8 @@ function decisions(tournament: Tournament): number {
     // Zgłoszenia przyjmuje tylko organizator, a sędzia ma pracę dopiero po starcie.
     return !tournament.canManage ? 0 : tournament.registrations.filter((entry) => entry.status === 'pending').length;
   }
-  const disputes = tournament.play.flatMap((stage) => stage.matches).filter((match) => match.canJudge && match.report?.disputed).length;
-  return disputes + (tournament.proposal ? 1 : 0) + (tournament.playoffSeeds ? 1 : 0);
+  const urgent = tournament.play.flatMap((stage) => stage.matches).filter((match) => match.canJudge && (match.report?.disputed || match.room.call)).length;
+  return urgent + (tournament.proposal ? 1 : 0) + (tournament.playoffSeeds ? 1 : 0);
 }
 
 function Announcements({ entries }: { entries: Tournament['announcements'] }) {
@@ -93,6 +94,7 @@ export function TournamentPage() {
         <span className={`badge ${tournament.status}`}>{statusLabel(tournament)}</span>
         <h1>{tournament.name}</h1>
         <p className="muted">{formatDate(tournament.startsAt)} · {tournament.acceptedTeams}/{tournament.maxTeams} drużyn · organizuje {tournament.organizer}</p>
+        {tournament.streamUrl && <StreamLink url={tournament.streamUrl} />}
         </div>
         <div className="lineup">
           {tournament.registrations.filter((entry) => entry.status === 'accepted').map(({ id, team }) => (

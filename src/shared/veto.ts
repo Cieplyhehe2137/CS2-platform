@@ -37,6 +37,10 @@ export const POOL_SIZE = 7;
 // 1 to drużyna zaczynająca. Kolejność jak na Majorach, liczona dla siedmiu map.
 const ORDER: Record<BestOf, [1 | 2, StepType][]> = {
   1: [[1, 'ban'], [1, 'ban'], [2, 'ban'], [2, 'ban'], [2, 'ban'], [1, 'ban'], [2, 'side']],
+  5: [
+    [1, 'ban'], [2, 'ban'], [1, 'pick'], [2, 'side'], [2, 'pick'], [1, 'side'],
+    [1, 'pick'], [2, 'side'], [2, 'pick'], [1, 'side'],
+  ],
   3: [[1, 'ban'], [2, 'ban'], [1, 'pick'], [2, 'side'], [2, 'pick'], [1, 'side'], [2, 'ban'], [1, 'ban']],
 };
 
@@ -50,6 +54,8 @@ export function readVeto(bestOf: BestOf, pool: readonly string[], first: Side, m
   const maps: VetoMap[] = [];
   let available = [...pool];
   const teamOf = (number: 1 | 2) => (number === 1 ? first : other(first));
+  // W BO5 mapa, która została, trafia na listę jeszcze przed wyborem strony na ostatniej wybranej.
+  const sideTarget = () => maps.find((entry) => entry.pickedBy && !entry.startsCt) ?? maps.at(-1)!;
   // Ostatnia nietknięta mapa trafia do meczu sama.
   const settle = () => {
     if (available.length === 1) {
@@ -63,7 +69,7 @@ export function readVeto(bestOf: BestOf, pool: readonly string[], first: Side, m
     const team = teamOf(number);
     if (type === 'side') {
       if (move !== 'CT' && move !== 'T') return null;
-      const target = maps.at(-1)!;
+      const target = sideTarget();
       target.startsCt = move === 'CT' ? team : other(team);
       steps.push({ team, type, map: target.map, start: move });
       continue;
@@ -80,7 +86,7 @@ export function readVeto(bestOf: BestOf, pool: readonly string[], first: Side, m
     available,
     maps,
     next: upcoming
-      ? { team: teamOf(upcoming[0]), type: upcoming[1], map: upcoming[1] === 'side' ? maps.at(-1)!.map : null }
+      ? { team: teamOf(upcoming[0]), type: upcoming[1], map: upcoming[1] === 'side' ? sideTarget().map : null }
       : null,
   };
 }

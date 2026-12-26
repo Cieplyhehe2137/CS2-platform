@@ -5,7 +5,7 @@ import { assertNotBanned } from './admin.ts';
 import { audit } from './audit.ts';
 import { rows, run } from './db.ts';
 import type { Db, Queryable } from './db.ts';
-import { HttpError, idParam, textField } from './http.ts';
+import { HttpError, idParam, streamField, textField } from './http.ts';
 import { invalid, tournamentAccess } from './tournament-access.ts';
 
 /** Narzędzia organizatora dostępne przed startem i w trakcie: sędziowie, ogłoszenia, awaryjna zmiana składu. */
@@ -38,6 +38,13 @@ export function staffRouter(db: Db): Router {
       const { affectedRows } = await run(tx,
         'DELETE FROM tournament_judges WHERE tournament_id = ? AND user_id = ?', [id, judge]);
       if (affectedRows > 0) await audit(tx, id, user.id, 'judge_remove', { playerIds: [judge] });
+    }, 'any'));
+  });
+
+  router.put('/tournaments/:slug/stream', async (req, res) => {
+    const url = streamField(req);
+    res.json(await edit(req, 'owner', async (tx, { id }) => {
+      await run(tx, 'UPDATE tournaments SET stream_url = ? WHERE id = ?', [url, id]);
     }, 'any'));
   });
 

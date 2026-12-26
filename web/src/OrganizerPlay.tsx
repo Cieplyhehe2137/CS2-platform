@@ -14,15 +14,27 @@ type NameOf = (team: number | null) => string;
 export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
   const nameOf = teamNames(tournament);
   const { proposal, playoffSeeds } = tournament;
-  const reported = tournament.play.flatMap((stage) => stage.matches
-    .filter((match) => match.report && match.canJudge)
-    .map((match) => ({ stage: stage.position, match })))
+  const judged = tournament.play.flatMap((stage) => stage.matches
+    .filter((match) => match.canJudge)
+    .map((match) => ({ stage: stage.position, match })));
+  const calls = judged.filter(({ match }) => match.room.call);
+  const reported = judged.filter(({ match }) => match.report && !match.room.call)
     .sort((a, b) => Number(b.match.report!.disputed) - Number(a.match.report!.disputed));
   const teams = tournament.registrations.filter((entry) => entry.status === 'accepted');
 
   return (
     <section>
       <h2>{tournament.canManage ? 'Panel organizatora' : 'Panel sędziego'}</h2>
+      {calls.length > 0 && (
+        <>
+          <h3>Wezwania</h3>
+          <div className="matches">
+            {calls.map(({ stage, match }) => (
+              <MatchCard key={`${stage}/${match.key}`} stage={stage} match={match} nameOf={nameOf} busy={busy} change={change} open />
+            ))}
+          </div>
+        </>
+      )}
       {proposal && (
         <RoundEditor key={JSON.stringify(proposal)} proposal={proposal} standings={tournament.play[0]!.standings}
           nameOf={nameOf} busy={busy} change={change} />
@@ -38,7 +50,7 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
           </div>
         </>
       )}
-      {!proposal && !playoffSeeds && reported.length === 0 && (
+      {!proposal && !playoffSeeds && reported.length === 0 && calls.length === 0 && (
         <p className="muted">Nic nie czeka na Twoją decyzję. Wyniki i terminy zmienisz po kliknięciu meczu.</p>
       )}
       {tournament.canManage && <OrganizerTools tournament={tournament} busy={busy} change={change} />}
@@ -144,6 +156,9 @@ const ACTIONS: Record<string, string> = {
   dispute: 'Spór',
   result: 'Decyzja o wyniku',
   roster_change: 'Zmiana składu',
+  match_start: 'Start meczu, obie drużyny gotowe',
+  call_judge: 'Wezwanie sędziego',
+  call_done: 'Zamknięte wezwanie',
   judge_add: 'Nowy sędzia',
   judge_remove: 'Odebranie roli sędziego',
   reset: 'Reset meczu',

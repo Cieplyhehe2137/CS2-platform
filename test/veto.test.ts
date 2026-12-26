@@ -32,6 +32,17 @@ test('BO3: ban, ban, wybór, wybór, ban, ban, a stronę wybiera rywal wybieraj�
   ]);
 });
 
+test('BO5: ban, ban i cztery wybory, a strona zawsze dotyczy właśnie wybranej mapy', () => {
+  const moves = ['M1', 'M2', 'M3', 'CT', 'M4', 'T', 'M5', 'T', 'M6'];
+  const before = readVeto(5, pool, 'A', moves)!;
+  assert.deepEqual(before.next, { team: 'A', type: 'side', map: 'M6' });
+  const done = readVeto(5, pool, 'A', [...moves, 'CT'])!;
+  assert.equal(done.next, null);
+  assert.deepEqual(done.maps.map((entry) => [entry.map, entry.pickedBy, entry.startsCt]), [
+    ['M3', 'A', 'B'], ['M4', 'B', 'B'], ['M5', 'A', 'A'], ['M6', 'B', 'A'], ['M7', null, null],
+  ]);
+});
+
 test('odrzuca niedozwolone ruchy', () => {
   assert.equal(readVeto(1, pool, 'A', ['M1', 'M1']), null);
   assert.equal(readVeto(1, pool, 'A', ['CT']), null);

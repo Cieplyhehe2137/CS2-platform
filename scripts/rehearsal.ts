@@ -93,11 +93,12 @@ function score(match: MatchView, winner: 'A' | 'B', maps?: string[]) {
   };
   const start = Math.floor(random() * MAPS.length);
   const name = (index: number) => maps?.[index] ?? MAPS[(start + index) % MAPS.length]!;
-  if (match.bestOf === 1) return { maps: [map(winner, name(0))] };
   const loser = winner === 'A' ? 'B' : 'A';
-  return { maps: random() < 0.5
-    ? [map(winner, name(0)), map(winner, name(1))]
-    : [map(winner, name(0)), map(loser, name(1)), map(winner, name(2))] };
+  // Przegrany urywa najwyżej tyle map, żeby ostatnią i tak wygrał zwycięzca.
+  const needed = (match.bestOf + 1) / 2;
+  const lost = Math.floor(random() * needed);
+  const sides = [winner, ...Array.from({ length: lost }, () => loser), ...Array.from({ length: needed - 1 }, () => winner)] as const;
+  return { maps: sides.map((side, index) => map(side, name(index))) };
 }
 
 async function rehearse() {
@@ -118,7 +119,7 @@ async function rehearse() {
     startsAt: new Date(Date.now() + 2 * HOUR).toISOString(),
     stages: [
       { format: 'swiss', bestOf: 1, decidingBestOf: 3 },
-      { format: 'single_elimination', bestOf: 3, finalBestOf: 3, thirdPlace: true },
+      { format: 'single_elimination', bestOf: 3, finalBestOf: 5, thirdPlace: true },
     ],
     mapPool: ACTIVE_DUTY,
   };
@@ -182,6 +183,12 @@ async function rehearse() {
     }
     return veto.maps.map((entry) => entry.map);
   }
+  async function refreshMatch(stage: number, match: MatchView) {
+    const { play } = await ok<Tournament>('', 'GET', path);
+    const fresh = play.find((entry) => entry.position === stage)!.matches.find((entry) => entry.key === match.key)!;
+    assert.equal(fresh.status, 'live');
+    match.veto = fresh.veto;
+  }
   let vetoMoves = 0;
   async function report(stage: number, match: MatchView, winner: 'A' | 'B', by: 'A' | 'B') {
     await ok(captainOf(match, by), 'POST', `${at(stage, match.key)}/reports`, score(match, winner, await doVeto(stage, match)));
@@ -191,6 +198,11 @@ async function rehearse() {
     return { rival, reportId: found!.id };
   }
   async function playMatch(stage: number, match: MatchView) {
+    await doVeto(stage, match);
+    await Promise.all((['A', 'B'] as const).map((side) =>
+      ok(captainOf(match, side), 'PUT', `${at(stage, match.key)}/ready`, { ready: true })));
+    // Od teraz stan meczu z serwera zawiera gotowe veto.
+    await refreshMatch(stage, match);
     const winner = pick(['A', 'B'] as const);
     const { rival, reportId } = await report(stage, match, winner, pick(['A', 'B'] as const));
     await ok(rival, 'POST', `${at(stage, match.key)}/confirm`, { reportId });

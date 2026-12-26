@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { CHECK_IN_MINUTES } from '../../src/shared/tournament.ts';
 import type { RegistrationStatus, Tournament } from '../../src/shared/tournament.ts';
 import { describeStage, formatDate } from './format.ts';
 import { LoginBox } from './LoginBox.tsx';
@@ -16,8 +17,8 @@ const STATUS: Record<RegistrationStatus, string> = {
 export function OverviewTab(props: PlayProps) {
   const { tournament } = props;
   const matches = allMatches(tournament);
-  const mine = tournament.canManage ? [] : matches.filter((entry) => entry.match.mySide && isOpen(entry));
-  const upcoming = matches.filter((entry) => isOpen(entry) && !mine.includes(entry)).sort(bySchedule).slice(0, SHOWN);
+  const mine = tournament.canManage ? [] : matches.filter((entry) => entry.match.involved && isOpen(entry));
+  const upcoming = matches.filter((entry) => isOpen(entry) && !mine.includes(entry)).sort((a, b) => Number(b.match.status === 'live') - Number(a.match.status === 'live') || bySchedule(a, b)).slice(0, SHOWN);
   const results = matches.filter((entry) => entry.match.status === 'finished').toReversed().slice(0, SHOWN);
   const all = <Link to={`/turnieje/${tournament.slug}/mecze`}>Wszystkie mecze</Link>;
 
@@ -85,10 +86,16 @@ function Signup({ tournament, busy, change }: PlayProps) {
             <li key={entry.id} className="row">
               <div className="nick grow">
                 <strong>{entry.team.name}</strong>
-                <div className="muted small">{STATUS[entry.status]}</div>
+                <div className="muted small">{STATUS[entry.status]}{entry.checkedIn && ', obecność potwierdzona'}</div>
               </div>
               {entry.status !== 'rejected' && (
                 <span className="actions">
+                  {entry.status === 'accepted' && tournament.checkInOpen && (
+                    <button className={entry.checkedIn ? 'quiet' : ''} disabled={busy}
+                      onClick={() => change('PUT', `/registrations/${entry.id}/check-in`, { checkedIn: !entry.checkedIn })}>
+                      {entry.checkedIn ? 'Cofnij potwierdzenie' : 'Potwierdź obecność'}
+                    </button>
+                  )}
                   <button className="quiet" disabled={busy} onClick={() => change('PUT', `/registrations/${entry.id}/roster`)}>Pobierz obecny skład</button>
                   <button className="quiet danger" disabled={busy}
                     onClick={() => window.confirm(`Wypisać drużynę ${entry.team.name} z turnieju?`) && change('DELETE', `/registrations/${entry.id}`)}>
@@ -102,6 +109,9 @@ function Signup({ tournament, busy, change }: PlayProps) {
       )}
       {mine.some((entry) => entry.status !== 'rejected') && (
         <p className="muted">Skład w turnieju nie zmienia się sam. Po zmianach w drużynie pobierz go ponownie, najpóźniej przed startem.</p>
+      )}
+      {!tournament.checkInOpen && mine.some((entry) => entry.status === 'accepted') && (
+        <p>Od {formatDate(new Date(Date.parse(tournament.startsAt) - CHECK_IN_MINUTES * 60_000).toISOString())} potwierdź tutaj, że drużyna będzie na starcie.</p>
       )}
       {tournament.registrationOpen && (
         !user ? <><p>Zaloguj się, żeby zgłosić drużynę. Zapisy trwają do {formatDate(tournament.registrationEndsAt)}.</p><LoginBox /></>

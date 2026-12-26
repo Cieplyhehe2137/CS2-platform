@@ -5,6 +5,7 @@ import type { TeamSummary } from '../../src/shared/api.ts';
 import { MAPS } from '../../src/shared/cs2.ts';
 import type { MatchView } from '../../src/shared/play.ts';
 import { formatDate, toLocalInput } from './format.ts';
+import { MatchRoom } from './MatchRoom.tsx';
 import { Pips } from './Pips.tsx';
 import { Avatar } from './session.tsx';
 import { VetoPanel } from './VetoPanel.tsx';
@@ -123,10 +124,12 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
   const { report } = match;
   const teams = useContext(TeamsContext);
   const status = match.status === 'bye' ? 'Wolny los'
+    : match.room.call ? 'Sędzia wezwany'
     : report?.disputed ? 'Spór'
       : report ? 'Wynik czeka na potwierdzenie'
         : match.status === 'ready' && match.veto?.next && match.veto.steps.length > 0 ? 'Trwa veto'
         : match.status === 'finished' ? (match.automatic ? 'Walkower po wycofaniu' : 'Zakończony')
+          : match.status === 'live' ? 'Na żywo'
           : match.scheduledAt ? '' : match.status === 'waiting' ? 'Czeka na drużyny' : 'Termin nieustalony';
   const side = (key: Side, id: number | null) => {
     const team = id === null ? undefined : teams.get(id);
@@ -143,7 +146,7 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
     <>
       <span className="meta">
         <span>{[label, `BO${match.bestOf}`].filter(Boolean).join(' · ')}</span>
-        <span>{[match.scheduledAt && match.status !== 'finished' && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}</span>
+        <span className={match.status === 'live' ? 'live' : undefined}>{[match.scheduledAt && match.status !== 'finished' && match.status !== 'live' && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}</span>
       </span>
       {side('A', match.teamA)}
       {side('B', match.teamB)}
@@ -167,8 +170,10 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
 
   const head = <MatchHead match={match} nameOf={nameOf} label={label} />;
   const myMove = veto?.next != null && match.status === 'ready' && veto.next.team === mySide;
-  const className = myMove || (report && (canJudge ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
-  const hasBody = result !== null || (veto !== null && veto.steps.length > 0) || (playable && mySide) || (canJudge && match.status !== 'bye');
+  const { room, involved } = match;
+  const rivalReady = mySide && match.status === 'ready' && !veto?.next && (mySide === 'A' ? room.readyB && !room.readyA : room.readyA && !room.readyB);
+  const className = myMove || rivalReady || (canJudge && room.call) || (report && (canJudge ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
+  const hasBody = result !== null || room.streamUrl !== null || (playable && involved) || (veto !== null && veto.steps.length > 0) || (playable && mySide) || (canJudge && match.status !== 'bye');
   if (!hasBody) return <div className={className}>{head}</div>;
 
   return (
@@ -177,6 +182,7 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
       <div className="body">
         {result && <Maps result={result} names={names} />}
         {veto && <VetoPanel match={match} veto={veto} path={path} names={names} canJudge={canJudge} busy={busy} change={change} />}
+        <MatchRoom match={match} path={path} names={names} busy={busy} change={change} />
         {report && (
           <div>
             <p className="muted">Wynik zgłoszony przez {names[report.side === 'A' ? 0 : 1]}:</p>

@@ -83,11 +83,24 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
 - Organizator wybiera pulę siedmiu map w ustawieniach turnieju albo wyłącza veto.
   Domyślna pula to `ACTIVE_DUTY` w `src/shared/cs2.ts`; zmień ją, gdy zmieni ją Valve.
 - Zaczyna drużyna wyżej rozstawiona. BO1: bany 2-3-1, a stronę wybiera ta, która nie
-  banowała ostatnia. BO3: ban, ban, wybór, wybór, ban, ban; stronę na wybranej mapie
-  wybiera rywal, a na ostatniej decyduje runda nożowa.
+  banowała ostatnia. BO5 (tylko finał): ban, ban i cztery wybory.
+  BO3: ban, ban, wybór, wybór, ban, ban. Stronę na wybranej mapie wybiera rywal, a na ostatniej
+  decyduje runda nożowa.
 - Kapitanowie zgłoszą wynik dopiero po vecie i tylko na jego mapach. Organizator może
   wpisać wynik bez veta, ruszyć się za kapitana, cofnąć ruch albo zacząć veto od nowa.
 - Zmiana drużyn w meczu (po korekcie wcześniejszego wyniku) kasuje jego veto.
+
+## Dzień meczowy
+
+- Check-in otwiera się godzinę przed planowanym startem (`CHECK_IN_MINUTES`). Niczego nie blokuje:
+  organizator widzi, kto nie potwierdził, i sam decyduje. Zmiana terminu startu kasuje potwierdzenia.
+- Gdy obaj kapitanowie klikną „Jesteśmy gotowi", mecz rusza i blokuje korekty wcześniejszych
+  meczów, tak jak zgłoszenie wyniku. Wynik można zgłosić także bez tego.
+- Dane meczu są w `match_rooms`. Adres i hasło serwera API oddaje tylko graczom obu drużyn
+  i sędziom, i tylko do końca meczu. Zmiana drużyn w meczu kasuje cały wiersz.
+- Treść wezwania sędziego widzą kapitanowie meczu i sędziowie. Znika po zamknięciu,
+  a w `audit_log` zostaje tylko sam fakt.
+- Link do transmisji musi być z `https://`; ma go cały turniej i każdy mecz osobno.
 
 ## Strona turnieju
 

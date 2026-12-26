@@ -41,6 +41,17 @@ export function textField(req: Request, name: string): string {
   return value.normalize('NFC').trim();
 }
 
+/** Link do transmisji albo null. Tylko https, żeby `javascript:` nie trafił do odnośnika. */
+export function streamField(req: Request): string | null {
+  const value = textField(req, 'streamUrl');
+  if (value === '') return null;
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (url?.protocol !== 'https:' || url.href.length > 200) {
+    throw new HttpError(400, 'INVALID_INPUT', 'Link do transmisji musi zaczynać się od https:// i mieć najwyżej 200 znaków.');
+  }
+  return url.href;
+}
+
 /** Data w ISO 8601, koniecznie w UTC. */
 export function dateValue(value: unknown): Date {
   const date = typeof value === 'string' && /^\d{4}-\d\d-\d\dT.+Z$/.test(value) ? new Date(value) : null;
