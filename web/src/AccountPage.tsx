@@ -30,7 +30,7 @@ export function AccountPage() {
     <>
       <h1>Twoje konto</h1>
       <section className="row">
-        <Avatar src={user.avatar} name={user.nick} large />
+        <Avatar src={user.avatar} name={user.nick} size="large" />
         <div className="nick">
           <strong>{user.nick}</strong>
           <div className="muted small">Nick i avatar pochodzą ze Steama. Odświeżają się przy logowaniu.</div>

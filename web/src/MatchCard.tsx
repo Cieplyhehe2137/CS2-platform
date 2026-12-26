@@ -1,9 +1,17 @@
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { BestOf, MatchResult, Side } from '../../src/engine/match.ts';
+import type { TeamSummary } from '../../src/shared/api.ts';
 import { MAPS } from '../../src/shared/cs2.ts';
 import type { MatchView } from '../../src/shared/play.ts';
 import { formatDate, toLocalInput } from './format.ts';
+import { Pips } from './Pips.tsx';
+import { Avatar } from './session.tsx';
+
+/** Drużyny turnieju po id zgłoszenia, do logo przy meczach. */
+export const TeamsContext = createContext<Map<number, TeamSummary>>(new Map());
+
+const ROUNDS_TO_WIN = 13;
 
 /** Wysyła zmianę i zwraca, czy się udała. */
 export type Change = (method: string, suffix: string, body?: object) => Promise<boolean>;
@@ -32,7 +40,25 @@ function score(result: MatchResult | null, side: Side): string {
 
 function Maps({ result, names }: { result: MatchResult; names: [string, string] }) {
   if (result.kind === 'walkover') return <p>Walkower dla: {names[result.winner === 'A' ? 0 : 1]}</p>;
-  return <div>{result.maps.map((map, index) => <div key={index}>{map.map ?? `Mapa ${index + 1}`} {map.a}:{map.b}</div>)}</div>;
+  return (
+    <div className="maps">
+      {result.maps.map((map, index) => {
+        const max = Math.max(ROUNDS_TO_WIN, map.a, map.b);
+        return (
+          <div className="map" key={index}>
+            <strong>{map.map ?? `Mapa ${index + 1}`}</strong>
+            {(['a', 'b'] as const).map((side, i) => {
+              const lost = map[side] < map[side === 'a' ? 'b' : 'a'] ? 'lost' : '';
+              return [
+                <Pips key={side} value={map[side]} max={max} className={lost} />,
+                <span key={`${side}-score`} className={`digits ${lost}`} title={names[i]}>{map[side]}</span>,
+              ];
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function ResultForm({ bestOf, initial, names, label, busy, onSubmit }: {
@@ -93,25 +119,31 @@ function ScheduleForm({ value, busy, onSave }: {
 /** Drużyny, wynik i stan meczu; bez szczegółów i przycisków. */
 export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match' | 'nameOf' | 'label'>) {
   const { report } = match;
+  const teams = useContext(TeamsContext);
   const status = match.status === 'bye' ? 'Wolny los'
     : report?.disputed ? 'Spór'
       : report ? 'Wynik czeka na potwierdzenie'
         : match.status === 'finished' ? (match.automatic ? 'Walkower po wycofaniu' : 'Zakończony')
           : match.scheduledAt ? '' : match.status === 'waiting' ? 'Czeka na drużyny' : 'Termin nieustalony';
-  const side = (key: Side, team: number | null) => (
-    <span className={`side ${match.winner === null ? '' : match.winner === team ? 'winner' : 'loser'}`}>
-      <span className="nick">{match.status === 'bye' && team === null ? '-' : nameOf(team)}</span>
-      <span>{score(match.result, key)}</span>
-    </span>
-  );
+  const side = (key: Side, id: number | null) => {
+    const team = id === null ? undefined : teams.get(id);
+    const points = score(match.result, key);
+    return (
+      <span className={`side ${match.winner === null ? '' : match.winner === id ? 'winner' : 'loser'}`}>
+        {team && <Avatar src={team.logoUrl} name={team.tag} size="small" />}
+        <span className={id === null ? 'nick muted' : 'nick'}>{match.status === 'bye' && id === null ? 'Brak rywala' : nameOf(id)}</span>
+        {points && <span className="digits">{points}</span>}
+      </span>
+    );
+  };
   return (
     <>
-      {label && <span className="muted small label">{label}</span>}
+      <span className="meta">
+        <span>{[label, `BO${match.bestOf}`].filter(Boolean).join(' · ')}</span>
+        <span>{[match.scheduledAt && match.status !== 'finished' && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}</span>
+      </span>
       {side('A', match.teamA)}
       {side('B', match.teamB)}
-      <span className="muted small label">
-        {[`BO${match.bestOf}`, match.scheduledAt && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}
-      </span>
     </>
   );
 }

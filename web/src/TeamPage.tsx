@@ -80,7 +80,7 @@ export function TeamPage() {
       <section>
         <h2>{title} <span className="muted">{members.length}/{limit}</span></h2>
         {members.length === 0 && <p className="muted">Nikogo tu jeszcze nie ma.</p>}
-        <ul className="list">{members.map((member) => <li key={member.id} className="row">{row(member)}</li>)}</ul>
+        <ul className="roster">{members.map((member) => <li key={member.id}>{row(member)}</li>)}</ul>
       </section>
     );
   };
@@ -88,7 +88,9 @@ export function TeamPage() {
     <>
       <Avatar src={member.avatar} name={member.nick} />
       <a className="nick" href={`https://steamcommunity.com/profiles/${member.steamId}`} target="_blank" rel="noreferrer">{member.nick}</a>
-      {member.id === team.captainId && <span className="badge">Kapitan</span>}
+      <span className={member.id === team.captainId ? 'badge' : 'muted small'}>
+        {member.id === team.captainId ? 'Kapitan' : member.role === 'player' ? 'Gracz' : 'Rezerwowy'}
+      </span>
       {isCaptain && (
         <span className="actions">
           <button className="quiet" onClick={() => change('PATCH', `/members/${member.id}`, {
@@ -113,13 +115,13 @@ export function TeamPage() {
 
   return (
     <>
-      <div className="row">
-        <Avatar src={team.logoUrl} name={team.tag} large />
+      <div className="hero"><div className="row">
+        <Avatar src={team.logoUrl} name={team.tag} size="large" />
         <div className="nick">
           <h1>{team.name}</h1>
           <span className="muted">{team.tag}</span>
         </div>
-      </div>
+      </div></div>
       {error && <p className="error" role="alert">{error}</p>}
       {roster('player', 'Skład', MAX_PLAYERS)}
       {roster('substitute', 'Rezerwowi', MAX_SUBSTITUTES)}

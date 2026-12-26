@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Link, Navigate, NavLink, useNavigate, useParams } from 'react-router-dom';
 import type { Tournament } from '../../src/shared/tournament.ts';
 import { BracketTab } from './BracketTab.tsx';
@@ -6,7 +7,8 @@ import { MatchesTab } from './MatchesTab.tsx';
 import { OrganizerPlay } from './OrganizerPlay.tsx';
 import { OrganizerSignup } from './OrganizerSignup.tsx';
 import { OverviewTab } from './OverviewTab.tsx';
-import { useSession } from './session.tsx';
+import { TeamsContext } from './MatchCard.tsx';
+import { Avatar, useSession } from './session.tsx';
 import { SwissTab } from './SwissTab.tsx';
 import { TeamsTab } from './TeamsTab.tsx';
 import { TournamentForm } from './TournamentForm.tsx';
@@ -41,6 +43,7 @@ export function TournamentPage() {
   const { user } = useSession();
   const { tournament, error, busy, change, setTournament, setError, path } = useTournament(slug, user?.id);
   useTitle(tournament?.name);
+  const teams = useMemo(() => new Map(tournament?.registrations.map((entry) => [entry.id, entry.team])), [tournament]);
 
   if (!tournament) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">Wczytuję…</p>;
 
@@ -69,11 +72,18 @@ export function TournamentPage() {
   if (!current) return <Navigate to={base} replace />;
 
   return (
-    <>
-      <div className="hero">
+    <TeamsContext value={teams}>
+      <div className="hero with-lineup">
+        <div className="hero-text">
         <span className={`badge ${tournament.status}`}>{statusLabel(tournament)}</span>
         <h1>{tournament.name}</h1>
-        <p className="muted">{formatDate(tournament.startsAt)} · {tournament.acceptedTeams}/{tournament.maxTeams} drużyn · {tournament.organizer}</p>
+        <p className="muted">{formatDate(tournament.startsAt)} · {tournament.acceptedTeams}/{tournament.maxTeams} drużyn · organizuje {tournament.organizer}</p>
+        </div>
+        <div className="lineup">
+          {tournament.registrations.filter((entry) => entry.status === 'accepted').map(({ id, team }) => (
+            <Link key={id} to={`/druzyny/${team.id}`} title={team.name} aria-label={team.name}><Avatar src={team.logoUrl} name={team.tag} /></Link>
+          ))}
+        </div>
       </div>
       <nav className="tabs" aria-label="Turniej">
         {tabs.map(({ id, name }) => (
@@ -87,6 +97,6 @@ export function TournamentPage() {
         <p><Link to={`${base}/panel`}>Sprawy czekające na Twoją decyzję: {waiting}</Link></p>
       )}
       {current.view}
-    </>
+    </TeamsContext>
   );
 }
