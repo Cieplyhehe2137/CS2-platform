@@ -11,6 +11,7 @@ import type { User } from './auth.ts';
 import { rows, run } from './db.ts';
 import type { Db, Queryable } from './db.ts';
 import { HttpError } from './http.ts';
+import { discordDate, notify, plain, tellDiscord } from './notify.ts';
 import { loadGames, loadRooms, loadStages, loadVetoes, matchesOf, openReports, saveState, updateState, vetoOf } from './play-state.ts';
 import type { Game, OpenReport, Room, Stage, StageState } from './play-state.ts';
 import { tournamentAccess } from './tournament-access.ts';
@@ -50,13 +51,25 @@ export interface MatchContext {
 }
 
 /** Termin zastępuje wcześniejszy i kończy rozmowę kapitanów o nim. */
-export async function setSchedule(tx: PoolConnection, stage: Stage, match: Match, scheduledAt: Date | null) {
+export async function setSchedule(
+  tx: PoolConnection, tournamentId: number, actor: User, stage: Stage, match: Match, scheduledAt: Date | null,
+) {
+  const [before] = await rows<{ at: Date }>(tx,
+    'SELECT scheduled_at AS at FROM match_schedule WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
   if (scheduledAt) {
     await run(tx, 'REPLACE INTO match_schedule (stage_id, match_key, scheduled_at) VALUES (?, ?, ?)', [stage.id, match.id, scheduledAt]);
   } else {
     await run(tx, 'DELETE FROM match_schedule WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
   }
   await run(tx, 'UPDATE match_rooms SET proposal_side = NULL, proposal_at = NULL WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
+
+  // W meczu bez pary nie ma jeszcze kogo powiadomić.
+  if (before?.at.getTime() === scheduledAt?.getTime() || match.teamA === null || match.teamB === null) return;
+  await notify(tx, tournamentId, scheduledAt ? 'date' : 'date_off', { squads: [Number(match.teamA), Number(match.teamB)] },
+    { stageId: stage.id, match, at: scheduledAt, except: actor.id });
+  const [a, b] = (await teamNames(tx, [match.teamA, match.teamB])).map((name) => `**${plain(name)}**`);
+  await tellDiscord(tx, tournamentId, scheduledAt
+    ? `${before ? 'Nowy termin' : 'Termin'}: ${a} – ${b}, ${discordDate(scheduledAt)}` : `Termin odwołany: ${a} – ${b}`);
 }
 
 // Po resecie i po zmianie veta drużyny potwierdzają gotowość od nowa.

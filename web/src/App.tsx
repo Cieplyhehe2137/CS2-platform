@@ -8,6 +8,7 @@ import { ArchivePage } from './ArchivePage.tsx';
 import { formatDate } from './format.ts';
 import { Home } from './Home.tsx';
 import { InvitePage } from './InvitePage.tsx';
+import { NoticeBell, NotificationsPage } from './NotificationsPage.tsx';
 import { PrivacyPage } from './PrivacyPage.tsx';
 import { Avatar, SessionContext } from './session.tsx';
 import { ThemeToggle } from './ThemeToggle.tsx';
@@ -15,18 +16,38 @@ import { TeamPage } from './TeamPage.tsx';
 import { TournamentInvitePage } from './TournamentInvitePage.tsx';
 import { NewTournamentPage, TournamentPage } from './TournamentPage.tsx';
 
+const REFRESH_MS = 60_000;
+
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState('');
   const refresh = useCallback(async () => {
     try {
-      setSession(await api<Session>('GET', '/session'));
+      const next = await api<Session>('GET', '/session');
+      // Ten sam obiekt przy braku zmian oszczędza rysowania całej strony.
+      setSession((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
       setError('');
     } catch (cause) {
       setError(messageOf(cause));
     }
   }, []);
   useEffect(() => void refresh(), [refresh]);
+  const loggedIn = Boolean(session?.user);
+  useEffect(() => {
+    if (!loggedIn) return;
+    // Licznik powiadomień; nieudane odświeżenie pomijamy.
+    const update = async () => {
+      if (document.hidden) return;
+      const next = await api<Session>('GET', '/session').catch(() => null);
+      if (next) setSession((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
+    };
+    const timer = setInterval(update, REFRESH_MS);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [loggedIn]);
 
   if (!session) {
     return (
@@ -57,6 +78,7 @@ export function App() {
           )}
         </nav>
         <ThemeToggle />
+        {session.user && <NoticeBell unread={session.user.unread} />}
         {session.user && (
           <div className="row">
             <Link to="/konto" className="row account" title="Twoje konto">
@@ -83,6 +105,7 @@ export function App() {
           <Route path="/archiwum" element={<ArchivePage />} />
           <Route path="/nowy-turniej" element={<NewTournamentPage />} />
           <Route path="/administracja" element={<AdminPage />} />
+          <Route path="/powiadomienia" element={<NotificationsPage />} />
           <Route path="/konto" element={<AccountPage />} />
           <Route path="/prywatnosc" element={<PrivacyPage />} />
           <Route path="*" element={<><h1>Nie ma takiej strony</h1><Link to="/">Wróć na stronę główną</Link></>} />

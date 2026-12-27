@@ -21,6 +21,7 @@ export function PrivacyPage() {
         <li><strong>Z gry w turniejach:</strong> drużyny, role, składy, zgłoszone wyniki, uwagi w sporach, wezwania sędziego i historię decyzji, w tym wiadomości sędziego na czat gry.</li>
         <li><strong>Od Ciebie:</strong> nazwę, tag i logo drużyny, a od organizatora także opis i obrazek turnieju oraz podpisy zaproszeń. Także treść zgłoszeń do administratora i prośby o rolę organizatora.</li>
         <li><strong>Od administracji:</strong> role organizatora, współorganizatora i sędziego (rola w turnieju jest publiczna) oraz bany: SteamID, powód i termin końca. Ban może też objąć osobę, która nie ma tu konta. Zapisujemy też historię decyzji administratora.</li>
+        <li><strong>Powiadomienia:</strong> co się wydarzyło w Twoich turniejach i czy to już przeczytane. Widzisz je tylko Ty.</li>
         <li><strong>Technicznie:</strong> datę założenia konta i skrót identyfikatora sesji. Wybór jasnego lub ciemnego motywu zostaje tylko w Twojej przeglądarce. Serwer hostingu może też zapisywać adresy IP w swoich logach.</li>
       </ul>
 
@@ -38,11 +39,12 @@ export function PrivacyPage() {
       <ul>
         <li>Hosting: <Detail of="hosting" missing="nazwa firmy hostingowej" />.</li>
         <li>Serwer CS2, na którym grasz mecz: dostaje od nas SteamID graczy obu drużyn, organizatorów i sędziów, żeby wpuścić właściwe osoby. Odsyła nam wynik i statystyki graczy (np. zabójstwa, śmierci i obrażenia), które pokazujemy publicznie.</li>
+        <li>Discord: jeśli organizator podłączy swój kanał, wysyłamy tam nazwy drużyn, pary, terminy, wyniki i ogłoszenia. Nie wysyłamy nicków ani SteamID graczy.</li>
         <li>Valve (Steam): logowanie odbywa się na stronie Steam, a avatary wczytują się z jego serwerów. Valve dostaje wtedy Twój adres IP. To firma z USA, z <a href="https://store.steampowered.com/privacy_agreement/" target="_blank" rel="noreferrer">własną polityką prywatności</a>.</li>
       </ul>
 
       <h2>Jak długo</h2>
-      <p>Dane konta trzymamy, dopóki go nie usuniesz. Ban trzymamy, dopóki obowiązuje. Treść zgłoszenia i prośby o rolę organizatora znika, gdy administrator podejmie decyzję. Sesja wygasa po 30 dniach. Kopie zapasowe bazy znikają po czasie: <Detail of="backups" missing="okres trzymania kopii" />.</p>
+      <p>Dane konta trzymamy, dopóki go nie usuniesz. Ban trzymamy, dopóki obowiązuje. Treść zgłoszenia i prośby o rolę organizatora znika, gdy administrator podejmie decyzję. Powiadomienia kasujemy po 30 dniach. Sesja wygasa po 30 dniach. Kopie zapasowe bazy znikają po czasie: <Detail of="backups" missing="okres trzymania kopii" />.</p>
 
       <h2 id="usuniecie">Usunięcie konta</h2>
       <p>Konto usuniesz samodzielnie na <Link to="/konto">stronie konta</Link>. Kasujemy wtedy SteamID, nick, avatar, sesje, członkostwo w drużynach i treść Twoich uwag w sporach, wezwań sędziego, zgłoszeń i prośby o rolę organizatora. Treść wezwania znika też od razu po jego zamknięciu. W rozegranych turniejach zostaje „Usunięty gracz” z samymi liczbami w statystykach, żeby składy i wyniki innych pozostały czytelne. Nazwa i logo drużyny, która w nich grała, też zostają. Jeśli masz bana, do jego końca zostają też Twój SteamID i powód, żeby usunięcie konta nie zdejmowało kary.</p>

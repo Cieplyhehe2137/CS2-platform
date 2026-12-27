@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Request } from 'express';
 import { arrangeTeams, createNextStage, isBracket, publishSwissRound, winningSide } from '../engine/index.ts';
-import type { MapScore, MatchResult, Pairing, Side } from '../engine/index.ts';
+import type { MapScore, Match, MatchResult, Pairing, Side } from '../engine/index.ts';
 import { isPossibleScore, MAPS } from '../shared/cs2.ts';
 import type { HistoryEntry } from '../shared/play.ts';
 import { assertNotBanned } from './admin.ts';
@@ -15,6 +15,7 @@ import type { Db } from './db.ts';
 import { dateValue, HttpError, streamField, textField } from './http.ts';
 import { clearReady, MATCH, matchAccess, saveRoom, setSchedule, teamNames } from './match-access.ts';
 import type { MatchContext } from './match-access.ts';
+import { discordDate, notify, tellDiscord } from './notify.ts';
 import { createStage, loadGames, loadStages, matchesOf, saveState, vetoOf, withdrawIn } from './play-state.ts';
 import type { OpenReport } from './play-state.ts';
 import { deleteStats } from './player-stats.ts';
@@ -44,6 +45,7 @@ function parseResult(body: unknown): MatchResult {
 }
 
 const otherSide = (side: Side): Side => (side === 'A' ? 'B' : 'A');
+const rivalOf = ({ teamA, teamB }: Match, side: Side) => Number(side === 'A' ? teamB : teamA);
 
 export function playRouter(db: Db): Router {
   const router = Router();
@@ -69,7 +71,10 @@ export function playRouter(db: Db): Router {
       const state = createStage(first.config, accepted.map(({ id }) => String(id)));
       await run(tx, `DELETE p FROM registration_players p JOIN registrations r ON r.id = p.registration_id
         WHERE r.tournament_id = ? AND r.status = 'pending'`, [tournament.id]);
+      const pending = await rows<{ id: number }>(tx,
+        "SELECT id FROM registrations WHERE tournament_id = ? AND status = 'pending'", [tournament.id]);
       await run(tx, "UPDATE registrations SET status = 'rejected' WHERE tournament_id = ? AND status = 'pending'", [tournament.id]);
+      for (const { id } of pending) await notify(tx, tournament.id, 'rejected', { captains: [id] }, { team: id });
       await saveState(tx, tournament.id, stages, first, state);
       await log(tx, tournament.id, user, 'start', {});
     }));
@@ -93,6 +98,7 @@ export function playRouter(db: Db): Router {
           await run(tx, 'INSERT INTO match_schedule (stage_id, match_key, scheduled_at) VALUES (?, ?, ?)',
             [stage.id, match.id, scheduledAt]);
         }
+        await tellDiscord(tx, tournament.id, `Termin rundy ${round}: ${discordDate(scheduledAt)}`);
       }
       await log(tx, tournament.id, user, 'publish_round', { stage: stage.position, round });
     }, 'play'));
@@ -194,6 +200,8 @@ export function playRouter(db: Db): Router {
       if (context.room?.callSide) throw new HttpError(409, 'ALREADY_CALLED', 'Sędzia jest już wezwany do tego meczu.');
       await saveRoom(context, { call_side: side, call_by: context.user.id, call_note: note });
       await context.log('call_judge');
+      await notify(context.tx, context.tournamentId, 'call', 'staff',
+        { stageId: context.stage.id, match: context.match, except: context.user.id });
     }));
   });
 
@@ -265,8 +273,8 @@ export function playRouter(db: Db): Router {
 
   router.put(`${MATCH}/schedule`, async (req, res) => {
     const scheduledAt = req.body?.scheduledAt === null ? null : dateValue(req.body?.scheduledAt);
-    res.json(await onMatch(req, 'judge', async ({ tx, stage, match, log: record }) => {
-      await setSchedule(tx, stage, match, scheduledAt);
+    res.json(await onMatch(req, 'judge', async ({ tx, tournamentId, user, stage, match, log: record }) => {
+      await setSchedule(tx, tournamentId, user, stage, match, scheduledAt);
       await record('date_set', { scheduledAt: scheduledAt?.toISOString() ?? null });
     }));
   });
@@ -289,6 +297,8 @@ export function playRouter(db: Db): Router {
       const side = await proposingSide(context);
       assertFuture(scheduledAt);
       await saveRoom(context, { proposal_side: side, proposal_at: scheduledAt });
+      await notify(context.tx, context.tournamentId, 'proposal', { captains: [rivalOf(context.match, side)] },
+        { stageId: context.stage.id, match: context.match, at: scheduledAt });
     }));
   });
 
@@ -304,14 +314,14 @@ export function playRouter(db: Db): Router {
   router.post(`${MATCH}/proposal/accept`, async (req, res) => {
     const seen = dateValue(req.body?.scheduledAt);
     res.json(await onMatch(req, 'anyone', async (context) => {
-      const { tx, stage, match, room } = context;
+      const { tx, tournamentId, user, stage, match, room } = context;
       const side = await proposingSide(context);
       if (!room?.proposalAt || room.proposalAt.getTime() !== seen.getTime()) {
         throw new HttpError(409, 'PROPOSAL_OUTDATED', 'Propozycja się zmieniła. Sprawdź nowy termin.');
       }
       if (room.proposalSide === side) throw new HttpError(403, 'OWN_PROPOSAL', 'Na propozycję musi odpowiedzieć kapitan rywali.');
       assertFuture(room.proposalAt);
-      await setSchedule(tx, stage, match, room.proposalAt);
+      await setSchedule(tx, tournamentId, user, stage, match, room.proposalAt);
       await context.log('date_agreed', { scheduledAt: room.proposalAt.toISOString() });
     }));
   });
@@ -328,7 +338,7 @@ export function playRouter(db: Db): Router {
       if (chosen.some(({ status }) => status !== 'ready' && status !== 'waiting')) {
         throw new HttpError(409, 'INVALID_STATE', 'Część tych meczów już ruszyła. Sprawdź listę i spróbuj jeszcze raz.');
       }
-      for (const match of chosen) await setSchedule(tx, stage, match, scheduledAt);
+      for (const match of chosen) await setSchedule(tx, tournament.id, user, stage, match, scheduledAt);
       await log(tx, tournament.id, user, 'dates_set', {
         stage: stage.position, scheduledAt: scheduledAt.toISOString(), note: `meczów: ${chosen.length}`,
       });
@@ -358,7 +368,7 @@ export function playRouter(db: Db): Router {
   router.post(`${MATCH}/reports`, async (req, res) => {
     const result = parseMaps(req.body?.maps);
     res.status(201).json(await onMatch(req, 'anyone', async ({
-      tx, user, stage, match, report, veto, mySide, apply, log: record,
+      tx, tournamentId, user, stage, match, report, veto, mySide, apply, log: record,
     }) => {
       const side = await mySide();
       if (match.status !== 'ready' && match.status !== 'live') {
@@ -381,6 +391,7 @@ export function playRouter(db: Db): Router {
       await run(tx, `INSERT INTO result_reports (stage_id, match_key, side, reported_by, result)
         VALUES (?, ?, ?, ?, ?)`, [stage.id, match.id, side, user.id, JSON.stringify(result)]);
       await record('report', { after: result });
+      await notify(tx, tournamentId, 'report', { captains: [rivalOf(match, side)] }, { stageId: stage.id, match });
     }));
   });
 
@@ -412,6 +423,8 @@ export function playRouter(db: Db): Router {
       const report = await rivalReport(req, context);
       await run(context.tx, "UPDATE result_reports SET status = 'disputed', note = ? WHERE id = ?", [note, report.id]);
       await context.log('dispute', { before: report.result, note });
+      await notify(context.tx, context.tournamentId, 'dispute', 'staff',
+        { stageId: context.stage.id, match: context.match, except: context.user.id });
     }));
   });
 

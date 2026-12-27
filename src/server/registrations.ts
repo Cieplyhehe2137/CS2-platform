@@ -3,8 +3,10 @@ import { MAX_PLAYERS } from '../shared/api.ts';
 import type { MemberRole } from '../shared/api.ts';
 import type { RegistrationStatus } from '../shared/tournament.ts';
 import { assertNotBanned } from './admin.ts';
+import type { User } from './auth.ts';
 import { rows, run } from './db.ts';
 import { HttpError } from './http.ts';
+import { notify } from './notify.ts';
 import type { TournamentRow } from './tournament-access.ts';
 
 /** Kopiuje obecny skład drużyny do zgłoszenia. Wymaga blokady turnieju. */
@@ -34,7 +36,7 @@ export async function copyRoster(tx: PoolConnection, tournamentId: number, regis
 /** Przyjmuje zgłoszenie na koniec rozstawienia. Wymaga blokady turnieju. */
 export async function accept(tx: PoolConnection, { id, acceptedTeams, maxTeams }: TournamentRow, registration: {
   id: number; teamId: number; status: RegistrationStatus;
-}) {
+}, actor: User) {
   if (acceptedTeams >= maxTeams) {
     throw new HttpError(409, 'TOURNAMENT_FULL', `Wszystkie miejsca (${maxTeams}) są zajęte.`);
   }
@@ -47,10 +49,11 @@ export async function accept(tx: PoolConnection, { id, acceptedTeams, maxTeams }
     'SELECT MAX(seed) AS seed FROM registrations WHERE tournament_id = ?', [id]);
   await run(tx, "UPDATE registrations SET status = 'accepted', seed = ? WHERE id = ?",
     [(last!.seed ?? 0) + 1, registration.id]);
+  await notify(tx, id, 'accepted', { captains: [registration.id] }, { team: registration.id, except: actor.id });
 }
 
 /** Przyjmuje drużynę wskazaną przez organizatora, także gdy czekała na decyzję albo została odrzucona. */
-export async function admitTeam(tx: PoolConnection, tournament: TournamentRow, teamId: number) {
+export async function admitTeam(tx: PoolConnection, tournament: TournamentRow, teamId: number, actor: User) {
   const [team] = await rows(tx, 'SELECT id FROM teams WHERE id = ?', [teamId]);
   if (!team) throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiej drużyny.');
   const [existing] = await rows<{ id: number; status: RegistrationStatus }>(tx,
@@ -59,9 +62,9 @@ export async function admitTeam(tx: PoolConnection, tournament: TournamentRow, t
   if (existing) {
     // Odrzuconej skład kopiuje samo przyjęcie.
     if (existing.status === 'pending') await copyRoster(tx, tournament.id, existing.id, teamId);
-    return accept(tx, tournament, { ...existing, teamId });
+    return accept(tx, tournament, { ...existing, teamId }, actor);
   }
   const { insertId } = await run(tx, 'INSERT INTO registrations (tournament_id, team_id) VALUES (?, ?)', [tournament.id, teamId]);
   await copyRoster(tx, tournament.id, insertId, teamId);
-  await accept(tx, tournament, { id: insertId, teamId, status: 'pending' });
+  await accept(tx, tournament, { id: insertId, teamId, status: 'pending' }, actor);
 }
