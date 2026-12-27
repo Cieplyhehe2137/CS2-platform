@@ -177,14 +177,14 @@ Stan etapu to zwykły JSON: rozstawienie, opublikowane pary, wyniki i wycofania.
 Drabinka, tabela i walkowery z wycofań są z niego wyliczane, więc nie mogą się
 z nim rozjechać. Każda operacja zwraca nowy stan albo rzuca `EngineError` z kodem.
 
-- **Single Elimination:** 4-16 drużyn, wolne losy dla najwyżej rozstawionych,
+- **Single Elimination:** 4-64 drużyn, wolne losy dla najwyżej rozstawionych,
   opcjonalny mecz o trzecie miejsce.
-- **Double Elimination:** 4-16 drużyn, drabinka wygranych (`r1m1`), przegranych (`l1m1`) i `final`.
-  Wielki finał to jeden mecz bez przewagi. Przegrani drugiej rundy spadają do przeciwnej części,
-  żeby nie trafić od razu na znanego rywala. Mecz, na który przez wolne losy nikt nie trafi, nie istnieje.
+- **Double Elimination:** 4-64 drużyn, drabinka wygranych (`r1m1`), przegranych (`l1m1`) i `final`.
+  Wielki finał to jeden mecz bez przewagi. Przegrani każdej rundy spadają do innej części
+  (`dropOrder`), żeby jak najpóźniej trafić na znanego rywala. Mecz, na który przez wolne losy nikt nie trafi, nie istnieje.
 - **Swiss:** 16 drużyn (do 3 wygranych lub porażek) albo 8 (do 2).
   `proposeSwissRound` proponuje pary, `publishSwissRound` je zatwierdza.
-- **Grupy:** 1-5 grup po co najmniej 3 drużyny, każdy z każdym, podział wężykiem z rozstawienia.
+- **Grupy:** 1-16 grup po 3-16 drużyn, każdy z każdym, podział wężykiem z rozstawienia.
   Przy równej liczbie wygranych decydują kolejno: mecze między remisującymi, różnica map,
   różnica rund i rozstawienie. Walkower to wygrana bez straty mapy i bez wpływu na rundy.
 - **Playoffy:** `createPlayoffs` bierze awansujących ze Swiss albo z grup. Drużyny z jednej grupy

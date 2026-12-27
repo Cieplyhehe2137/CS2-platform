@@ -1,5 +1,5 @@
 import {
-  applyAction, assertRecordedTeams, assertTeams, changeWithdrawal, EngineError, resolveMatch,
+  applyAction, assertRecordedTeams, assertTeams, changeWithdrawal, EngineError, MAX_TEAMS, MIN_TEAMS, resolveMatch,
 } from './match.ts';
 import type { BestOf, Match, MatchAction, StageFacts, TeamId } from './match.ts';
 
@@ -24,8 +24,8 @@ export interface SingleEliminationOptions {
 export function createSingleElimination(options: SingleEliminationOptions): SingleEliminationState {
   const { teams, bestOf = 1, finalBestOf = bestOf, thirdPlace = false } = options;
   assertTeams(teams);
-  if (teams.length < 4 || teams.length > 16) {
-    throw new EngineError('INVALID_CONFIG', 'Single elimination needs 4 to 16 teams');
+  if (teams.length < MIN_TEAMS || teams.length > MAX_TEAMS) {
+    throw new EngineError('INVALID_CONFIG', `Single elimination needs ${MIN_TEAMS} to ${MAX_TEAMS} teams`);
   }
   return {
     format: 'single_elimination',

@@ -11,7 +11,7 @@ import { toLocalInput } from './format.ts';
 const DAY = 86_400_000;
 type Format = 'swiss' | 'groups' | 'bracket';
 type Elimination = 'single' | 'double';
-const GROUPS = [1, 2, 3, 4, 5];
+const GROUPS = Array.from({ length: 16 }, (_, index) => index + 1);
 const ADVANCE = [1, 2, 3, 4, 5, 6, 7, 8];
 
 function eveningIn(days: number): string {

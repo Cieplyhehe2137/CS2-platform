@@ -1,5 +1,5 @@
 import {
-  applyAction, assertRecordedTeams, assertTeams, changeWithdrawal, EngineError, resolveMatch,
+  applyAction, assertRecordedTeams, assertTeams, changeWithdrawal, EngineError, MAX_TEAMS, MIN_TEAMS, resolveMatch,
 } from './match.ts';
 import type { BestOf, Match, MatchAction, StageFacts, TeamId } from './match.ts';
 import { bracketOrder } from './single-elimination.ts';
@@ -30,8 +30,8 @@ export interface BracketMatch extends Match {
 export function createDoubleElimination(options: DoubleEliminationOptions): DoubleEliminationState {
   const { teams, bestOf = 1, finalBestOf = bestOf } = options;
   assertTeams(teams);
-  if (teams.length < 4 || teams.length > 16) {
-    throw new EngineError('INVALID_CONFIG', 'Double elimination needs 4 to 16 teams');
+  if (teams.length < MIN_TEAMS || teams.length > MAX_TEAMS) {
+    throw new EngineError('INVALID_CONFIG', `Double elimination needs ${MIN_TEAMS} to ${MAX_TEAMS} teams`);
   }
   return { format: 'double_elimination', teams: [...teams], bestOf, finalBestOf, records: {}, withdrawn: [] };
 }
@@ -42,6 +42,17 @@ type Entrant = TeamId | null | undefined;
 const winnerOf = (match: BracketMatch | undefined): Entrant => match?.winner;
 /** Po wolnym losie nikt nie spada do drabinki przegranych. */
 const loserOf = (match: BracketMatch | undefined): Entrant => (match?.status === 'bye' ? undefined : match?.loser);
+
+/**
+ * Miejsca w drabince przegranych dla przegranych kolejnych rund wygranych. Każda runda trafia do innej
+ * części, żeby jak najdłużej nikt nie wpadł na rywala, z którym już grał.
+ */
+function dropOrder<T>(losers: T[], round: number): T[] {
+  if (round === 2) return losers.toReversed();
+  if (losers.length < 4) return losers;
+  if (round === 3) return [...losers.slice(losers.length / 2), ...losers.slice(0, losers.length / 2)];
+  return losers.map((_, index) => losers[index ^ 1]!);
+}
 
 export function doubleEliminationMatches(state: DoubleEliminationState): BracketMatch[] {
   /** Bez obu drużyn meczu nie ma wcale, a bez jednej druga ma wolny los. */
@@ -72,9 +83,7 @@ export function doubleEliminationMatches(state: DoubleEliminationState): Bracket
 
   const lower = [play('lower', 1, neighbours(upper[0]!.map(loserOf)))];
   for (let round = 2; round <= rounds; round++) {
-    // Przegrani drugiej rundy trafiają do przeciwnej części, żeby nie wpaść od razu na pokonanego wcześniej rywala.
-    const dropped = upper[round - 1]!.map(loserOf);
-    if (round === 2) dropped.reverse();
+    const dropped = dropOrder(upper[round - 1]!.map(loserOf), round);
     const waiting = lower.at(-1)!.map(winnerOf);
     const current = play('lower', lower.length + 1, dropped.map((team, index) => [team, waiting[index]]));
     lower.push(current);

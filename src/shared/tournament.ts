@@ -1,5 +1,6 @@
 import type { MemberRole, Person, TeamSummary } from './api.ts';
-import { MIN_GROUP_SIZE } from '../engine/groups.ts';
+import { MAX_GROUP_SIZE, MIN_GROUP_SIZE } from '../engine/groups.ts';
+import { MAX_TEAMS, MIN_TEAMS } from '../engine/match.ts';
 import type { BestOf } from '../engine/match.ts';
 import type { RoundProposalView, StageView } from './play.ts';
 
@@ -88,8 +89,6 @@ export const MAX_JUDGES = 10;
 export const MAX_SERVERS = 10;
 export const MAX_ANNOUNCEMENTS = 20;
 export const MAX_ANNOUNCEMENT = 1000;
-export const MIN_TEAMS = 4;
-export const MAX_TEAMS = 16;
 
 /** Czy da się rozegrać turniej w tym formacie przy tylu drużynach. */
 export function allowsTeamCount(stages: readonly StageConfig[], count: number): boolean {
@@ -99,6 +98,7 @@ export function allowsTeamCount(stages: readonly StageConfig[], count: number): 
     const smallest = Math.floor(count / first.groups);
     const advancing = first.groups * first.advance;
     if (smallest < MIN_GROUP_SIZE || smallest <= first.advance) return false;
+    if (Math.ceil(count / first.groups) > MAX_GROUP_SIZE) return false;
     if (next && (advancing < MIN_TEAMS || advancing > MAX_TEAMS)) return false;
   }
   return Number.isInteger(count) && count >= MIN_TEAMS && count <= MAX_TEAMS;

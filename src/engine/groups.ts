@@ -3,6 +3,8 @@ import type { BestOf, Match, MatchAction, StageFacts, TeamId } from './match.ts'
 import { bracketOrder } from './single-elimination.ts';
 
 export const MIN_GROUP_SIZE = 3;
+/** Przy 16 drużynach grupa to już 15 kolejek i 120 meczów. */
+export const MAX_GROUP_SIZE = 16;
 
 export interface GroupsState extends StageFacts {
   format: 'groups';
@@ -48,6 +50,7 @@ export function createGroups(options: GroupsOptions): GroupsState {
   if (smallest < MIN_GROUP_SIZE || smallest <= advance) {
     throw new EngineError('INVALID_CONFIG', 'Groups are too small');
   }
+  if (Math.ceil(teams.length / groups) > MAX_GROUP_SIZE) throw new EngineError('INVALID_CONFIG', 'Groups are too big');
   return { format: 'groups', teams: [...teams], groups, advance, bestOf, records: {}, withdrawn: [] };
 }
 
@@ -150,10 +153,52 @@ export function isGroupsFinished(state: GroupsState): boolean {
   return groupMatches(state).every((match) => match.status === 'finished');
 }
 
-function permutations<T>(items: readonly T[]): T[][] {
-  if (items.length < 2) return [[...items]];
-  return items.flatMap((item, index) =>
-    permutations(items.filter((_, other) => other !== index)).map((rest) => [item, ...rest]));
+/**
+ * Najtańsze przypisanie wierszy do kolumn, metodą węgierską. Zwraca kolumnę dla każdego wiersza.
+ * Sprawdzanie wszystkich kolejności byłoby przy 16 grupach niewykonalne.
+ */
+export function cheapestAssignment(costs: readonly (readonly number[])[]): number[] {
+  const size = costs.length;
+  const rowPrice = Array<number>(size + 1).fill(0);
+  const columnPrice = Array<number>(size + 1).fill(0);
+  /** Wiersz przypisany do kolumny; indeksy od 1, a 0 oznacza brak. */
+  const rowOf = Array<number>(size + 1).fill(0);
+  for (let row = 1; row <= size; row++) {
+    const slack = Array<number>(size + 1).fill(Infinity);
+    const previous = Array<number>(size + 1).fill(0);
+    const visited = Array<boolean>(size + 1).fill(false);
+    let column = 0;
+    rowOf[0] = row;
+    do {
+      visited[column] = true;
+      const current = rowOf[column]!;
+      let step = Infinity;
+      let next = 0;
+      for (let other = 1; other <= size; other++) {
+        if (visited[other]) continue;
+        const cost = costs[current - 1]![other - 1]! - rowPrice[current]! - columnPrice[other]!;
+        if (cost < slack[other]!) [slack[other], previous[other]] = [cost, column];
+        if (slack[other]! < step) [step, next] = [slack[other]!, other];
+      }
+      for (let other = 0; other <= size; other++) {
+        if (visited[other]) {
+          rowPrice[rowOf[other]!]! += step;
+          columnPrice[other]! -= step;
+        } else {
+          slack[other]! -= step;
+        }
+      }
+      column = next;
+    } while (rowOf[column] !== 0);
+    // Przesuwa przypisania wzdłuż znalezionej ścieżki.
+    while (column !== 0) {
+      rowOf[column] = rowOf[previous[column]!]!;
+      column = previous[column]!;
+    }
+  }
+  const columns = Array<number>(size);
+  for (let column = 1; column <= size; column++) columns[rowOf[column]! - 1] = column - 1;
+  return columns;
 }
 
 /**
@@ -173,16 +218,9 @@ export function groupQualifiers(state: GroupsState): TeamId[] {
     return 100 ** (Math.log2(slots.length) - round);
   };
   return byPlace.reduce((placed: GroupStanding[], tier) => {
-    let best = tier;
-    let lowest = Infinity;
-    for (const order of permutations(tier)) {
-      let total = 0;
-      order.forEach((row, index) => placed.forEach((other, otherIndex) => {
-        if (other.group === row.group) total += cost(otherIndex, placed.length + index);
-      }));
-      if (total < lowest) [best, lowest] = [order, total];
-    }
-    return [...placed, ...best];
+    const seats = cheapestAssignment(tier.map((row) => tier.map((_, seat) => placed.reduce(
+      (total, other, index) => (other.group === row.group ? total + cost(index, placed.length + seat) : total), 0))));
+    return [...placed, ...tier.map((_, seat) => tier[seats.indexOf(seat)]!)];
   }, []).map((row) => row.team);
 }
 

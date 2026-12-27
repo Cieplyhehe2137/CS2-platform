@@ -7,6 +7,7 @@ import { MatchCard } from './MatchCard.tsx';
 import type { Change } from './MatchCard.tsx';
 import { OrganizerTools } from './OrganizerTools.tsx';
 import { teamNames } from './play-helpers.tsx';
+import { moved, SeedInput } from './SeedInput.tsx';
 import type { PlayProps } from './play-helpers.tsx';
 
 type NameOf = (team: number | null) => string;
@@ -123,11 +124,7 @@ function RoundEditor({ proposal, standings, nameOf, busy, change }: {
 
 function PlayoffEditor({ seeds, isSwiss, nameOf, busy, change }: { seeds: number[]; isSwiss: boolean; nameOf: NameOf; busy: boolean; change: Change }) {
   const [order, setOrder] = useState(seeds);
-  const move = (index: number, step: number) => {
-    const next = [...order];
-    [next[index], next[index + step]] = [next[index + step]!, next[index]!];
-    setOrder(next);
-  };
+  const move = (from: number, to: number) => setOrder(moved(order, from, to));
   return (
     <div className="card">
       <strong>Rozstawienie playoffów</strong>
@@ -138,9 +135,9 @@ function PlayoffEditor({ seeds, isSwiss, nameOf, busy, change }: { seeds: number
       <ol>
         {order.map((team, index) => (
           <li key={team} className="pair">
-            <span className="seed muted">{index + 1}</span>
-            <button className="quiet" aria-label={`${nameOf(team)}: wyżej`} disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
-            <button className="quiet" aria-label={`${nameOf(team)}: niżej`} disabled={index === order.length - 1} onClick={() => move(index, 1)}>↓</button>
+            <SeedInput index={index} count={order.length} name={nameOf(team)} disabled={busy} onMove={(to) => move(index, to)} />
+            <button className="quiet" aria-label={`${nameOf(team)}: wyżej`} disabled={index === 0} onClick={() => move(index, index - 1)}>↑</button>
+            <button className="quiet" aria-label={`${nameOf(team)}: niżej`} disabled={index === order.length - 1} onClick={() => move(index, index + 1)}>↓</button>
             {nameOf(team)}
           </li>
         ))}
