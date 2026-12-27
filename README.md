@@ -169,6 +169,8 @@ Biorą się tylko z meczów na serwerze CS2. Wynik wpisany ręcznie nie ma skąd
 
 - Zakładki mają własne adresy, np. `/turnieje/<slug>/drabinka`. `/mecze?druzyna=<id>` pokazuje
   mecze jednej drużyny (id zgłoszenia).
+- `/mecze?widok=kalendarz&dzien=2027-01-02` to kalendarz. Dni i godziny są w strefie czasowej
+  przeglądarki, więc ten sam mecz może u kogoś wypaść innego dnia.
 - Otwarta strona odświeża się co 20 sekund, dopóki turniej się nie skończy.
 - Podgląd linku (tytuł i opis, np. na Discordzie) wstawia serwer w `src/server/page.ts`,
   więc działa po `npm run build` i `npm start`, a nie na serwerze Vite.
