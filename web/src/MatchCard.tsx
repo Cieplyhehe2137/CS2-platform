@@ -6,6 +6,7 @@ import type { TeamSummary } from '../../src/shared/api.ts';
 import { MAPS } from '../../src/shared/cs2.ts';
 import type { MatchView } from '../../src/shared/play.ts';
 import { formatDate, toLocalInput } from './format.ts';
+import { MatchDate } from './MatchDate.tsx';
 import { MatchStats } from './MatchStats.tsx';
 import { MatchCall, MatchRoom, MatchTools } from './MatchRoom.tsx';
 import { Pips } from './Pips.tsx';
@@ -133,6 +134,7 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
       : report ? 'Wynik czeka na potwierdzenie'
         : match.status === 'ready' && game ? 'Rozgrzewka na serwerze'
         : match.status === 'ready' && match.veto?.next && match.veto.steps.length > 0 ? 'Trwa veto'
+        : match.proposal ? 'Propozycja terminu'
         : match.status === 'finished' ? (match.automatic ? 'Walkower po wycofaniu' : 'Zakończony')
           : match.status === 'live' ? ['Na żywo', playing?.map, game?.paused && 'pauza'].filter(Boolean).join(' · ')
           : match.scheduledAt ? '' : match.status === 'waiting' ? 'Czeka na drużyny' : 'Termin nieustalony';
@@ -184,7 +186,8 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
   const myMove = veto?.next != null && match.status === 'ready' && veto.next.team === mySide;
   const { involved } = match;
   const rivalReady = mySide && match.status === 'ready' && !veto?.next && (mySide === 'A' ? match.room.readyB && !match.room.readyA : match.room.readyA && !match.room.readyB);
-  const className = myMove || rivalReady || (canJudge && match.room.call) || (report && (canJudge ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
+  const rivalProposes = match.canPropose && match.proposal !== null && match.proposal.side !== mySide;
+  const className = myMove || rivalReady || rivalProposes || (canJudge && match.room.call) || (report && (canJudge ? report.disputed : !mine && !report.disputed)) ? 'match attention' : 'match';
   const hasBody = result !== null || played !== null || match.room.streamUrl !== null || (playable && involved) || (veto !== null && veto.steps.length > 0) || (playable && mySide) || match.hasStats || (canJudge && match.status !== 'bye');
   if (!hasBody) return <div className={className}>{head}</div>;
 
@@ -228,6 +231,7 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
               </>
             )}
             {mySide && playable && mine && !report?.disputed && <p className="muted">Czekamy na odpowiedź rywali. Możesz jeszcze poprawić wynik.</p>}
+            <MatchDate {...room} />
             <MatchRoom {...room} />
             <ServerPanel match={match} path={path} busy={busy} change={change} />
             {canReport && (

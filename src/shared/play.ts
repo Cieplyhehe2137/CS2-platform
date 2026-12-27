@@ -20,6 +20,10 @@ export interface MatchView {
   /** Walkower po wycofaniu drużyny. */
   automatic: boolean;
   scheduledAt: string | null;
+  /** Czy oglądający kapitan może teraz zaproponować termin. */
+  canPropose: boolean;
+  /** Termin, na który nie odpowiedział jeszcze rywal; widzą go gracze meczu i sędziowie. */
+  proposal: { side: Side; scheduledAt: string } | null;
   /** Strona, której kapitanem jest oglądający. */
   mySide: Side | null;
   /** Czy oglądający może wpisywać wynik i rozstrzygać: organizator albo sędzia spoza obu drużyn. */
@@ -108,6 +112,7 @@ export interface HistoryEntry {
     before?: MatchResult | null;
     after?: MatchResult | null;
     note?: string;
+    scheduledAt?: string | null;
     /** Obecne nicki graczy, których dotyczy wpis. */
     players?: string[];
   };

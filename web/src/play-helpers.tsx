@@ -82,6 +82,10 @@ function labelOf(tournament: Tournament, { stage, match }: StageMatch): string {
     ?? rounds[match.round - 1]!.name;
 }
 
+/** Nazwa kolejki lub rundy, wspólna dla meczów, które gra się razem. */
+export const roundLabel = (tournament: Tournament, entry: StageMatch): string =>
+  (entry.stage.format === 'groups' ? `${stageName(tournament, entry.stage)}, kolejka ${entry.match.round}` : labelOf(tournament, entry));
+
 export function MatchGrid({ tournament, busy, change, matches, labels = false, open = false }: PlayProps & {
   matches: StageMatch[];
   /** Podpisuje karty rundą, gdy lista miesza różne rundy. */

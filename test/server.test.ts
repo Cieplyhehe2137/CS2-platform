@@ -66,7 +66,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 10);
+    assert.equal((await migrate(url!)).length, 11);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -322,6 +322,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     rules: 'Bez cheatów.',
     maxTeams: 8,
     inviteOnly: false,
+    captainDates: true,
     registrationEndsAt: inDays(1),
     startsAt: inDays(2),
     stages: [
@@ -594,6 +595,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.equal(await code(call(owner.cookie, 'POST', `/tournaments/${draft.body.slug}/teams`, { teamId: small.teamId })), '409 NOT_PUBLISHED');
     assert.equal(await code(call(owner.cookie, 'POST', `/tournaments/${draft.body.slug}/invites`, { note: '' })), '409 NOT_PUBLISHED');
     assert.equal(await code(call(owner.cookie, 'POST', '/tournaments', { ...bracket(4), inviteOnly: 'tak' })), '400 INVALID_INPUT');
+    assert.equal(await code(call(owner.cookie, 'POST', '/tournaments', { ...bracket(4), captainDates: 1 })), '400 INVALID_INPUT');
   });
 
   test('limit nie spadnie poniżej liczby przyjętych', async () => {
@@ -1403,6 +1405,82 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await own('PUT', '/stages/1/matches/r2m1/room', room);
     await own('PUT', `${at}/result`, maps('B'));
     assert.equal((await match('r2m1')).room.server, null);
+  });
+
+  test('termin: kapitan proponuje, rywal przyjmuje albo podaje inny', async () => {
+    const { act, own, match, captains } = await running(4, bracket(4));
+    const { a, b } = await captains('r1m1');
+    const other = (await captains('r1m2')).a;
+    const at = '/stages/1/matches/r1m1/proposal';
+    const [first, second] = [inDays(1), inDays(3)];
+    const propose = (cookie: string, scheduledAt: unknown) => act(cookie, 'PUT', at, { scheduledAt });
+    const accept = (cookie: string, scheduledAt: string) => act(cookie, 'POST', `${at}/accept`, { scheduledAt });
+    const seenBy = async (cookie: string) => (await act(cookie, 'GET', '')).body.play[0]!.matches[0]!;
+
+    assert.equal(await code(propose(other, first)), '403 NOT_CAPTAIN');
+    assert.equal(await code(propose(a, 'jutro')), '400 INVALID_INPUT');
+    assert.equal(await code(propose(a, inDays(-1))), '409 DATE_PASSED');
+    assert.equal(await code(accept(b, first)), '409 PROPOSAL_OUTDATED');
+    assert.equal((await propose(a, first)).status, 200);
+    for (const cookie of [a, b]) assert.deepEqual([(await seenBy(cookie)).canPropose, (await seenBy(cookie)).proposal], [true, { side: 'A', scheduledAt: first }]);
+    assert.deepEqual([(await match('r1m1')).canPropose, (await match('r1m1')).proposal?.side], [false, 'A']);
+    for (const cookie of ['', other]) assert.deepEqual([(await seenBy(cookie)).canPropose, (await seenBy(cookie)).proposal], [false, null]);
+    assert.equal(await code(accept(a, first)), '403 OWN_PROPOSAL');
+    assert.equal(await code(act(b, 'DELETE', at)), '409 PROPOSAL_OUTDATED');
+
+    // Rywal podaje inny termin, więc poprzedniego nie da się już przyjąć.
+    await propose(b, second);
+    assert.equal(await code(accept(b, first)), '409 PROPOSAL_OUTDATED');
+    assert.equal(await code(accept(a, first)), '409 PROPOSAL_OUTDATED');
+    assert.equal((await accept(a, second)).status, 200);
+    assert.deepEqual([(await match('r1m1')).scheduledAt, (await match('r1m1')).proposal], [second, null]);
+    const [entry] = (await own('GET', '/history')).body as unknown as { action: string; details: object }[];
+    assert.equal(entry!.action, 'date_agreed');
+    assert.equal((entry!.details as { scheduledAt: string }).scheduledAt, second);
+
+    // Wycofanie, minięty termin, decyzja organizatora i start meczu kończą rozmowę.
+    await propose(a, first);
+    assert.equal((await act(a, 'DELETE', at)).body.play[0]!.matches[0]!.proposal, null);
+    await propose(a, first);
+    await run(db, "UPDATE match_rooms SET proposal_at = '2020-01-01 10:00:00'");
+    assert.equal(await code(accept(b, '2020-01-01T10:00:00.000Z')), '409 DATE_PASSED');
+    await own('PUT', '/stages/1/matches/r1m1/schedule', { scheduledAt: first });
+    assert.deepEqual([(await match('r1m1')).scheduledAt, (await match('r1m1')).proposal], [first, null]);
+    await propose(a, second);
+    await own('PUT', '/stages/1/matches/r1m1/result', maps('A'));
+    assert.equal(await code(propose(a, second)), '409 INVALID_STATE');
+    await own('POST', '/stages/1/matches/r1m1/reset');
+    assert.equal((await match('r1m1')).proposal, null);
+  });
+
+  test('termin: organizator może nie pozwolić kapitanom się umawiać', async () => {
+    const { act, captains } = await running(4, { ...bracket(4), captainDates: false });
+    const { a } = await captains('r1m1');
+    assert.equal(await code(act(a, 'PUT', '/stages/1/matches/r1m1/proposal', { scheduledAt: inDays(1) })), '403 DATES_BY_ORGANIZER');
+    assert.equal((await act(a, 'GET', '')).body.play[0]!.matches[0]!.canPropose, false);
+  });
+
+  test('termin całej kolejki: tylko organizator i tylko mecze przed startem', async () => {
+    const { act, own, match, captains, state } = await running(8, bracket(8));
+    const judge = await user('sedzia');
+    await own('PUT', `/judges/${judge.id}`);
+    const time = inDays(1);
+    const set = (matches: unknown, scheduledAt: unknown = time, stage = 1) => own('PUT', `/stages/${stage}/schedule`, { matches, scheduledAt });
+    const { a } = await captains('r1m1');
+    await act(a, 'PUT', '/stages/1/matches/r1m1/proposal', { scheduledAt: inDays(2) });
+    assert.equal(await code(act(judge.cookie, 'PUT', '/stages/1/schedule', { matches: ['r1m1'], scheduledAt: time })), '403 NOT_MANAGER');
+    for (const matches of [[], 'r1m1', undefined]) assert.equal(await code(set(matches)), '400 INVALID_INPUT');
+    assert.equal(await code(set(['r1m1'], null)), '400 INVALID_INPUT');
+    assert.equal(await code(set(['r1m1', 'r9m9'])), '404 NOT_FOUND');
+    assert.equal(await code(set(['r1m1'], time, 2)), '404 NOT_FOUND');
+    // Także mecze, w których drużyny nie są jeszcze znane.
+    assert.equal((await set(['r1m1', 'r1m2', 'r2m1'])).status, 200);
+    assert.deepEqual((await state()).play[0]!.matches.filter((entry) => entry.scheduledAt === time).map(({ key }) => key), ['r1m1', 'r1m2', 'r2m1']);
+    assert.equal((await match('r1m1')).proposal, null);
+
+    await own('PUT', '/stages/1/matches/r1m3/result', maps('A'));
+    assert.equal(await code(set(['r1m3', 'r1m4'])), '409 INVALID_STATE');
+    assert.equal((await match('r1m4')).scheduledAt, null);
   });
 
   test('wezwanie sędziego: jedno naraz, ukryte przed innymi, znika z kontem', async () => {
