@@ -1,10 +1,9 @@
-/** Dane do polityki prywatności. Uzupełnij wszystkie przed uruchomieniem publicznej strony. */
+const { VITE_OPERATOR_NAME, VITE_OPERATOR_EMAIL, VITE_OPERATOR_HOSTING, VITE_OPERATOR_BACKUPS } = import.meta.env;
+
+/** Dane do polityki prywatności. Biorą się z `.env` przy budowaniu, żeby nie leżały w publicznym repozytorium. */
 export const OPERATOR: Record<'name' | 'email' | 'hosting' | 'backups', string | null> = {
-  /** Imię i nazwisko albo firma z adresem. */
-  name: null,
-  email: null,
-  /** Firma, na której serwerze stoi strona i baza. */
-  hosting: null,
-  /** Jak długo trzymasz kopie bazy, np. "30 dni". */
-  backups: null,
+  name: VITE_OPERATOR_NAME || null,
+  email: VITE_OPERATOR_EMAIL || null,
+  hosting: VITE_OPERATOR_HOSTING || null,
+  backups: VITE_OPERATOR_BACKUPS || null,
 };

@@ -198,7 +198,8 @@ Biorą się tylko z meczów na serwerze CS2. Wynik wpisany ręcznie nie ma skąd
 
 ## Na serwerze
 
-`npm run build`, `npm run migrate`, `npm start`. Serwer podaje stronę i API spod jednego
+Kroki dla Pleska: [WDROZENIE.md](WDROZENIE.md). `npm run release` robi paczkę do wgrania, a `npm run check`
+sprawdza na serwerze bazę, Steam, Discorda i adres strony. Serwer podaje stronę i API spod jednego
 adresu, a `APP_URL` musi być dokładnie tym adresem.
 Lista kroków do prawdziwego turnieju: [PIERWSZY-TURNIEJ.md](PIERWSZY-TURNIEJ.md).
 

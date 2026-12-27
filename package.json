@@ -14,6 +14,8 @@
     "start": "node --env-file-if-exists=.env src/server/main.ts",
     "typecheck": "tsc && tsc -p web",
     "test": "node --env-file-if-exists=.env --test \"test/**/*.test.ts\"",
+    "release": "node scripts/release.ts",
+    "check": "node --env-file-if-exists=.env src/server/check.ts",
     "organizer": "node --env-file-if-exists=.env src/server/grant.ts organizer",
     "admin": "node --env-file-if-exists=.env src/server/grant.ts admin",
     "rehearsal": "node --env-file-if-exists=.env scripts/rehearsal.ts"
