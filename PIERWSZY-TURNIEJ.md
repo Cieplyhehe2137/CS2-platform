@@ -6,38 +6,21 @@
       `web/src/App.tsx` i `src/server/page.ts`.
 - [ ] Serwer z Node 24 oraz MySQL 8.0 albo MariaDB 10.11, najlepiej osobny od innych projektów. Strona musi mieć HTTPS.
 - [ ] Osobna baza i osobny użytkownik MySQL z dostępem tylko do niej.
-- [ ] Uzupełnij `web/src/operator.ts` (administrator, e-mail, hosting, czas trzymania kopii).
+- [ ] Uzupełnij `VITE_OPERATOR_...` w lokalnym `.env` (administrator, e-mail, hosting, czas trzymania kopii).
       Do tego czasu `/prywatnosc` pokazuje w tych miejscach czerwone luki. Przeczytaj całą
       politykę i sprawdź, czy zgadza się z tym, co robisz.
 
 ## Wdrożenie
 
-Zmienne środowiskowe na serwerze. Nie ustawiaj tam `DEV_LOGIN` ani `TEST_DATABASE_URL`:
-
-```
-NODE_ENV=production
-APP_URL=https://twoja-domena
-PORT=3001
-DATABASE_URL=mysql://uzytkownik:haslo@127.0.0.1:3306/baza
-STEAM_API_KEY=klucz ze steamcommunity.com/dev/apikey
-```
-
-```
-npm ci
-npm run build
-npm run migrate
-npm start
-```
-
-Proces ma się sam podnosić po awarii i restarcie serwera (Plesk, systemd albo pm2).
-Restart w trakcie turnieju niczego nie gubi.
+Kroki dla Pleska, aktualizacja i typowe problemy: [WDROZENIE.md](WDROZENIE.md).
 
 - [ ] Zaloguj się przez Steam prawdziwym kontem. Tego nie sprawdza żaden test ani próba.
-- [ ] `npm run admin -- <Twój SteamID64>`; innych organizatorów dodasz potem na `/administracja`
+- [ ] `npm run admin <Twój SteamID64>`; innych organizatorów dodasz potem na `/administracja`
 - [ ] Wklej link do turnieju na Discordzie i sprawdź podgląd.
 
 ## Kopia bazy
 
+Bez dostępu do konsoli zrób to w Plesku: Bazy danych, Eksportuj zrzut.
 Przed startem, po każdej rundzie i przed każdą aktualizacją:
 
 ```
