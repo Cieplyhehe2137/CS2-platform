@@ -12,6 +12,12 @@ export interface TeamSummary {
   logoUrl: string | null;
 }
 
+/** Drużyna znaleziona przez organizatora; `players` liczy skład bez rezerwowych. */
+export interface FoundTeam extends TeamSummary {
+  captain: string;
+  players: number;
+}
+
 export interface MyTeam extends TeamSummary {
   isCaptain: boolean;
 }
@@ -75,6 +81,14 @@ export interface Team extends TeamSummary {
 export interface Invite {
   team: TeamSummary;
   alreadyMember: boolean;
+  full: boolean;
+}
+
+/** Zaproszenie drużyny do turnieju. */
+export interface TournamentInvite {
+  name: string;
+  organizer: string;
+  startsAt: string;
   full: boolean;
 }
 

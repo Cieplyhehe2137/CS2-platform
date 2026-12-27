@@ -5,6 +5,7 @@ import { MAX_LOGO_BYTES, MAX_PLAYERS, MAX_SUBSTITUTES } from '../../src/shared/a
 import type { MemberRole, Team, TeamMember } from '../../src/shared/api.ts';
 import type { TeamStats } from '../../src/shared/stats.ts';
 import { api, messageOf } from './api.ts';
+import { CopyLink } from './CopyLink.tsx';
 import { formatDate } from './format.ts';
 import { Avatar, useSession } from './session.tsx';
 import { StatsTable } from './StatsTable.tsx';
@@ -18,7 +19,6 @@ export function TeamPage() {
   const navigate = useNavigate();
   const [team, setTeam] = useState<Team | null>(null);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
   const path = `/teams/${encodeURIComponent(id)}`;
   useTitle(team?.name);
 
@@ -67,15 +67,6 @@ export function TeamPage() {
     else void change('PUT', '/logo', file);
   };
   const inviteUrl = `${window.location.origin}/dolacz/${team.inviteToken}`;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError('Nie udało się skopiować. Zaznacz link i skopiuj go ręcznie.');
-    }
-  };
 
   const roster = (role: MemberRole, title: string, limit: number) => {
     const members = team.members.filter((member) => member.role === role);
@@ -150,8 +141,7 @@ export function TeamPage() {
             <h2>Zaproś graczy</h2>
             <p className="muted">Każdy, kto ma ten link, może dołączyć do drużyny.</p>
             <div className="row wrap">
-              <input readOnly aria-label="Link z zaproszeniem" value={inviteUrl} onFocus={(e) => e.target.select()} />
-              <button onClick={copy}>{copied ? 'Skopiowano' : 'Kopiuj link'}</button>
+              <CopyLink label="Link z zaproszeniem" url={inviteUrl} />
               <button className="quiet" onClick={() => ask('Utworzyć nowy link? Stary przestanie działać.', 'POST', '/invite')}>Nowy link</button>
             </div>
           </section>

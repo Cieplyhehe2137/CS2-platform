@@ -11,6 +11,7 @@ import { PrivacyPage } from './PrivacyPage.tsx';
 import { Avatar, SessionContext } from './session.tsx';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import { TeamPage } from './TeamPage.tsx';
+import { TournamentInvitePage } from './TournamentInvitePage.tsx';
 import { NewTournamentPage, TournamentPage } from './TournamentPage.tsx';
 
 export function App() {
@@ -71,6 +72,7 @@ export function App() {
           <Route path="/" element={<Home />} />
           <Route path="/druzyny/:id" element={<TeamPage />} />
           <Route path="/dolacz/:token" element={<InvitePage />} />
+          <Route path="/zaproszenie/:slug/:token" element={<TournamentInvitePage />} />
           <Route path="/turnieje/:slug/:tab?" element={<TournamentPage />} />
           <Route path="/nowy-turniej" element={<NewTournamentPage />} />
           <Route path="/administracja" element={<AdminPage />} />

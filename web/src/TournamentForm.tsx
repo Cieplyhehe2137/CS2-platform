@@ -23,6 +23,7 @@ export function TournamentForm({ tournament, onSaved }: {
   const [name, setName] = useState(tournament?.name ?? '');
   const [rules, setRules] = useState(tournament?.rules ?? '');
   const [maxTeams, setMaxTeams] = useState(tournament?.maxTeams ?? 16);
+  const [inviteOnly, setInviteOnly] = useState(tournament?.inviteOnly ?? false);
   const [endsAt, setEndsAt] = useState(tournament ? toLocalInput(new Date(tournament.registrationEndsAt)) : eveningIn(7));
   const [startsAt, setStartsAt] = useState(tournament ? toLocalInput(new Date(tournament.startsAt)) : eveningIn(8));
   const [draft, setDraft] = useState<StageConfig[]>(tournament?.stages ?? DEFAULT_STAGES);
@@ -42,8 +43,8 @@ export function TournamentForm({ tournament, onSaved }: {
     setError('');
     try {
       const body: TournamentSettings = {
-        name, rules, maxTeams: limit, stages, mapPool: hasVeto ? pool : null,
-        registrationEndsAt: new Date(endsAt).toISOString(),
+        name, rules, maxTeams: limit, inviteOnly, stages, mapPool: hasVeto ? pool : null,
+        registrationEndsAt: new Date(inviteOnly ? startsAt : endsAt).toISOString(),
         startsAt: new Date(startsAt).toISOString(),
       };
       onSaved(await (tournament
@@ -69,9 +70,18 @@ export function TournamentForm({ tournament, onSaved }: {
           </select>
         </label>
         <label>
-          Koniec zapisów
-          <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} required />
+          Kto może zagrać
+          <select value={inviteOnly ? 'invite' : 'open'} onChange={(e) => setInviteOnly(e.target.value === 'invite')}>
+            <option value="open">Zgłasza się każda drużyna</option>
+            <option value="invite">Tylko zaproszone drużyny</option>
+          </select>
         </label>
+        {!inviteOnly && (
+          <label>
+            Koniec zapisów
+            <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} required />
+          </label>
+        )}
         <label>
           Start turnieju
           <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} required />

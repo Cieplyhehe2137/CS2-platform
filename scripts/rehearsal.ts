@@ -115,6 +115,7 @@ async function rehearse() {
     name: 'Próba generalna',
     rules: 'Turniej próbny na fikcyjnych drużynach.',
     maxTeams: 16,
+    inviteOnly: false,
     registrationEndsAt: new Date(Date.now() + HOUR).toISOString(),
     startsAt: new Date(Date.now() + 2 * HOUR).toISOString(),
     stages: [

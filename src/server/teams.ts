@@ -3,7 +3,8 @@ import express, { Router } from 'express';
 import type { Request } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
 import { MAX_LOGO_BYTES, MAX_PLAYERS, MAX_SUBSTITUTES } from '../shared/api.ts';
-import type { Invite, MemberRole, MyTeam, Team, TeamMember, TeamSummary } from '../shared/api.ts';
+import type { FoundTeam, Invite, MemberRole, MyTeam, Team, TeamMember, TeamSummary } from '../shared/api.ts';
+import { containing, queryParam, requireOrganizer } from './admin.ts';
 import { currentUser, requireUser } from './auth.ts';
 import type { User } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
@@ -146,6 +147,19 @@ export function teamsRouter(db: Db): Router {
       return insertId;
     }));
     res.status(201).json(await show(teamId, user));
+  });
+
+  // Organizator wybiera stąd drużynę, którą dopisuje do turnieju.
+  router.get('/teams', async (req, res) => {
+    await requireOrganizer(db, req);
+    const query = queryParam(req, 32);
+    const found = await rows<TeamRow & { captain: string; players: number }>(db, `
+      SELECT s.*, u.nick AS captain,
+        (SELECT COUNT(*) FROM team_members m WHERE m.team_id = s.id AND m.role = 'player') AS players
+      FROM (${SELECT_TEAM}) s JOIN users u ON u.id = s.captainId
+      WHERE u.steam_id NOT LIKE 'x%' AND (s.name LIKE ? OR s.tag = ?)
+      ORDER BY CHAR_LENGTH(s.name), s.name LIMIT 20`, [containing(query), query]);
+    res.json(found.map((team): FoundTeam => ({ ...summary(team), captain: team.captain, players: Number(team.players) })));
   });
 
   router.get('/teams/:id', async (req, res) => {

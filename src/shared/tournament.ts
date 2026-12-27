@@ -23,6 +23,8 @@ export interface TournamentSettings {
   name: string;
   rules: string;
   maxTeams: number;
+  /** Drużyny nie zgłaszają się same, a termin zapisów nie ma znaczenia. */
+  inviteOnly: boolean;
   registrationEndsAt: string;
   startsAt: string;
   stages: StageConfig[];
@@ -34,6 +36,7 @@ export interface TournamentSummary {
   slug: string;
   name: string;
   status: TournamentStatus;
+  inviteOnly: boolean;
   registrationOpen: boolean;
   registrationEndsAt: string;
   startsAt: string;
@@ -68,6 +71,8 @@ export interface Tournament extends TournamentSummary {
   judges: Pick<Person, 'id' | 'nick' | 'avatar'>[];
   /** Serwery CS2; widzą je tylko organizator i sędziowie. */
   servers: { id: number; name: string; address: string }[];
+  /** Zaproszenia, których nikt jeszcze nie przyjął; widzi je tylko organizator. */
+  invites: { id: number; token: string; note: string }[];
   /** Od najnowszego. */
   announcements: { id: number; text: string; createdAt: string }[];
   /**
@@ -87,6 +92,7 @@ export interface Tournament extends TournamentSummary {
 export const CHECK_IN_MINUTES = 60;
 export const MAX_JUDGES = 10;
 export const MAX_SERVERS = 10;
+export const MAX_INVITES = 64;
 export const MAX_ANNOUNCEMENTS = 20;
 export const MAX_ANNOUNCEMENT = 1000;
 

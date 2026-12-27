@@ -15,7 +15,8 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${cha
 function describe(tournament: TournamentSummary): string {
   const status = tournament.status === 'finished' ? 'Turniej zakończony'
     : tournament.status === 'running' ? 'Turniej trwa'
-      : tournament.registrationOpen ? 'Zapisy otwarte' : 'Zapisy zamknięte';
+      : tournament.inviteOnly ? 'Tylko na zaproszenie'
+        : tournament.registrationOpen ? 'Zapisy otwarte' : 'Zapisy zamknięte';
   return `${status} · ${tournament.acceptedTeams}/${tournament.maxTeams} drużyn · start ${START.format(new Date(tournament.startsAt))}`;
 }
 

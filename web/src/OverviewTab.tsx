@@ -38,7 +38,8 @@ export function OverviewTab(props: PlayProps) {
         <h2>Informacje</h2>
         <dl className="facts">
           <dt>Start</dt><dd>{formatDate(tournament.startsAt)}</dd>
-          <dt>Koniec zapisów</dt><dd>{formatDate(tournament.registrationEndsAt)}</dd>
+          {tournament.inviteOnly ? <><dt>Zapisy</dt><dd>Tylko na zaproszenie</dd></>
+            : <><dt>Koniec zapisów</dt><dd>{formatDate(tournament.registrationEndsAt)}</dd></>}
           <dt>Format</dt><dd>{tournament.stages.map((stage, index) => (
             <div key={index}>{tournament.stages.length > 1 && `Faza ${index + 1}: `}{describeStage(stage)}</div>
           ))}</dd>
@@ -99,7 +100,7 @@ function Signup({ tournament, busy, change }: PlayProps) {
   const { user } = useSession();
   const mine = tournament.registrations.filter((entry) => entry.mine);
   const free = user?.teams.filter((team) => team.isCaptain && !mine.some((entry) => entry.team.id === team.id)) ?? [];
-  if (tournament.status !== 'published' || (mine.length === 0 && !tournament.registrationOpen)) return null;
+  if (tournament.status !== 'published' || (mine.length === 0 && !tournament.registrationOpen && !tournament.inviteOnly)) return null;
 
   return (
     <section>
@@ -137,6 +138,7 @@ function Signup({ tournament, busy, change }: PlayProps) {
       {!tournament.checkInOpen && mine.some((entry) => entry.status === 'accepted') && (
         <p>Od {formatDate(new Date(Date.parse(tournament.startsAt) - CHECK_IN_MINUTES * 60_000).toISOString())} potwierdź tutaj, że drużyna będzie na starcie.</p>
       )}
+      {tournament.inviteOnly && mine.length === 0 && <p className="muted">W tym turnieju grają tylko zaproszone drużyny. Kapitan przyjmuje zaproszenie linkiem od organizatora.</p>}
       {tournament.registrationOpen && (
         !user ? <><p>Zaloguj się, żeby zgłosić drużynę. Zapisy trwają do {formatDate(tournament.registrationEndsAt)}.</p><LoginBox /></>
           : free.length > 0 ? (

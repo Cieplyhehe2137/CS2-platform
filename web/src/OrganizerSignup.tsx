@@ -4,11 +4,16 @@ import { allowedTeamCounts } from '../../src/shared/tournament.ts';
 import type { Registration, Tournament } from '../../src/shared/tournament.ts';
 import { api, messageOf } from './api.ts';
 import { GroupSplit } from './GroupSplit.tsx';
+import { InviteTools } from './InviteTools.tsx';
 import type { PlayProps } from './play-helpers.tsx';
 import { OrganizerTools } from './OrganizerTools.tsx';
 import { moved, SeedInput } from './SeedInput.tsx';
 import { TeamRow } from './TeamsTab.tsx';
 import { TournamentForm } from './TournamentForm.tsx';
+
+/** Swiss przyjmuje pojedyncze liczby, reszta przedział. */
+const describeCounts = (counts: number[]) =>
+  (counts.length > 2 ? `od ${counts[0]} do ${counts.at(-1)}` : counts.join(' lub '));
 
 /** Panel organizatora przed startem: publikacja, zgłoszenia, rozstawienie i start. */
 export function OrganizerSignup({ tournament, busy, change, path, setTournament, setError }: PlayProps & {
@@ -23,7 +28,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
   const pending = withStatus('pending');
   const rejected = withStatus('rejected');
   const absent = accepted.filter((entry) => !entry.checkedIn);
-  const counts = allowedTeamCounts(tournament.stages);
+  const counts = allowedTeamCounts(tournament.stages).filter((count) => count <= tournament.maxTeams);
   const rightCount = counts.includes(accepted.length);
   const [first] = tournament.stages;
 
@@ -57,18 +62,20 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
   return (
     <section>
       <h2>Panel organizatora</h2>
-      {tournament.status === 'draft' && <p className="muted">Ten szkic widzisz tylko Ty. Publikacja otwiera zapisy.</p>}
+      {tournament.status === 'draft' && <p className="muted">Ten szkic widzisz tylko Ty. {tournament.inviteOnly ? 'Po publikacji zaprosisz drużyny.' : 'Publikacja otwiera zapisy.'}</p>}
       {tournament.status === 'published' && !tournament.registrationOpen && (
         rightCount
-          ? <p>Zapisy są zamknięte, a liczba drużyn pasuje do formatu.</p>
+          ? <p>{tournament.inviteOnly ? 'Liczba drużyn pasuje do formatu.' : 'Zapisy są zamknięte, a liczba drużyn pasuje do formatu.'}</p>
+          : tournament.inviteOnly
+            ? <p>Przyjętych drużyn: {accepted.length}. Turniej wystartuje przy tej liczbie: {describeCounts(counts)}.</p>
           : <p className="error">
               Przy {accepted.length} przyjętych drużynach ten format nie ruszy.
-              {first?.format === 'swiss' ? ` Potrzeba dokładnie ${counts.join(' lub ')}.` : ` Potrzeba od ${counts[0]} do ${counts.at(-1)}.`}
-              {' '}Zmień format albo otwórz zapisy, ustawiając późniejszy termin.
+              {' '}Potrzeba: {describeCounts(counts)}.
+              {' '}Zmień format, zaproś drużyny albo otwórz zapisy, ustawiając późniejszy termin.
             </p>
       )}
       <div className="row wrap">
-        {tournament.status === 'draft' && <button disabled={busy} onClick={() => change('POST', '/publish')}>Opublikuj i otwórz zapisy</button>}
+        {tournament.status === 'draft' && <button disabled={busy} onClick={() => change('POST', '/publish')}>{tournament.inviteOnly ? 'Opublikuj turniej' : 'Opublikuj i otwórz zapisy'}</button>}
         {tournament.status === 'published' && rightCount && <button disabled={busy} onClick={start}>Wystartuj turniej</button>}
         {tournament.registrationOpen && (
           <button className="quiet" disabled={busy} onClick={() => window.confirm('Zamknąć zapisy teraz?') && change('POST', '/close-registration')}>Zamknij zapisy</button>
@@ -77,6 +84,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
         <button className="quiet danger" onClick={remove}>Usuń turniej</button>
       </div>
       {editing && <TournamentForm tournament={tournament} onSaved={(saved) => { setTournament(saved); setEditing(false); }} />}
+      {tournament.status === 'published' && <InviteTools tournament={tournament} busy={busy} change={change} />}
       {pending.length > 0 && (
         <>
           <h3>Do decyzji <span className="muted">{pending.length}</span></h3>
