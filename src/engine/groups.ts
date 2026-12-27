@@ -201,22 +201,39 @@ export function cheapestAssignment(costs: readonly (readonly number[])[]): numbe
   return columns;
 }
 
-/**
- * Awansujący w kolejności rozstawienia: najpierw zwycięzcy grup, potem drugie miejsca i tak dalej.
- * W obrębie miejsca kolejność jest taka, żeby drużyny z jednej grupy spotkały się jak najpóźniej.
- */
-export function groupQualifiers(state: GroupsState): TeamId[] {
-  const rows = groupStandings(state).filter((row) => row.status === 'advanced');
-  const byPlace = Array.from({ length: state.advance }, (_, place) =>
-    rows.filter((_row, index) => index % state.advance === place));
-  const slots = bracketOrder(2 ** Math.ceil(Math.log2(state.groups * state.advance)));
+/** Tyle o następnej fazie wystarcza, żeby rozdzielić drużyny z jednej grupy. */
+export interface NextStage {
+  format: string;
+  groups?: number;
+}
+
+/** Koszt spotkania drużyn o podanych miejscach w rozstawieniu: im wcześniej na siebie trafią, tym drożej. */
+function meetingCost(count: number, next?: NextStage): (a: number, b: number) => number {
+  // Swiss zaczyna się od meczów górnej połowy z dolną, dalsze pary zależą już od wyników.
+  if (next?.format === 'swiss') return (a, b) => (Math.abs(a - b) === count / 2 ? 1 : 0);
+  if (next?.format === 'groups') {
+    const split = splitIntoGroups(Array.from({ length: count }, (_, index) => index), next.groups!);
+    const groupOf = (index: number) => split.findIndex((group) => group.includes(index));
+    return (a, b) => (groupOf(a) === groupOf(b) ? 1 : 0);
+  }
+  const slots = bracketOrder(2 ** Math.ceil(Math.log2(count)));
   const slotOf = (index: number) => slots.indexOf(index + 1);
-  /** Im wcześniej para może się spotkać, tym drożej. */
-  const cost = (a: number, b: number) => {
+  return (a, b) => {
     let round = 1;
     while (Math.floor(slotOf(a) / 2 ** round) !== Math.floor(slotOf(b) / 2 ** round)) round++;
     return 100 ** (Math.log2(slots.length) - round);
   };
+}
+
+/**
+ * Awansujący w kolejności rozstawienia następnej fazy: najpierw zwycięzcy grup, potem drugie miejsca i tak dalej.
+ * W obrębie miejsca kolejność jest taka, żeby drużyny z jednej grupy spotkały się jak najpóźniej.
+ */
+export function groupQualifiers(state: GroupsState, next?: NextStage): TeamId[] {
+  const rows = groupStandings(state).filter((row) => row.status === 'advanced');
+  const byPlace = Array.from({ length: state.advance }, (_, place) =>
+    rows.filter((_row, index) => index % state.advance === place));
+  const cost = meetingCost(state.groups * state.advance, next);
   return byPlace.reduce((placed: GroupStanding[], tier) => {
     const seats = cheapestAssignment(tier.map((row) => tier.map((_, seat) => placed.reduce(
       (total, other, index) => (other.group === row.group ? total + cost(index, placed.length + seat) : total), 0))));

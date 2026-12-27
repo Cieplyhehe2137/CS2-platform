@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import type { Request } from 'express';
-import { createPlayoffs, isBracket, publishSwissRound, winningSide } from '../engine/index.ts';
+import { createNextStage, isBracket, publishSwissRound, winningSide } from '../engine/index.ts';
 import type { MapScore, MatchResult, Pairing, Side } from '../engine/index.ts';
 import { isPossibleScore, MAPS } from '../shared/cs2.ts';
 import type { HistoryEntry } from '../shared/play.ts';
 import { assertNotBanned } from './admin.ts';
 import type { AuditDetails } from './audit.ts';
-import { allowsTeamCount, isBracketConfig } from '../shared/tournament.ts';
+import { allowsTeamCount } from '../shared/tournament.ts';
 import type { Veto, VetoMove } from '../shared/veto.ts';
 import { DELETED_NICK } from './account.ts';
 import { currentUser } from './auth.ts';
@@ -83,8 +83,8 @@ export function playRouter(db: Db): Router {
     const scheduledAt = req.body.scheduledAt == null ? null : dateValue(req.body.scheduledAt);
     res.json(await play(req, 'owner', async (tx, tournament, user) => {
       const stages = await loadStages(tx, tournament.id);
-      const stage = stages.find((candidate) => candidate.state?.format === 'swiss');
-      if (stage?.state?.format !== 'swiss') throw new HttpError(409, 'NOT_SWISS', 'W tym turnieju nie ma fazy Swiss.');
+      const stage = stages.findLast((candidate) => candidate.state !== null);
+      if (stage?.state?.format !== 'swiss') throw new HttpError(409, 'NOT_SWISS', 'Nie trwa teraz faza Swiss.');
       const state = publishSwissRound(stage.state, pairs.map(([a, b]): Pairing => [String(a), String(b)]));
       await saveState(tx, tournament.id, stages, stage, state);
       const round = state.rounds.length;
@@ -98,18 +98,21 @@ export function playRouter(db: Db): Router {
     }, 'play'));
   });
 
-  router.post('/tournaments/:slug/playoffs', async (req, res) => {
+  // Kolejność drużyn to rozstawienie następnej fazy.
+  router.post('/tournaments/:slug/next-stage', async (req, res) => {
     const order: unknown = req.body?.registrationIds;
     if (!Array.isArray(order) || !order.every(Number.isInteger)) throw invalid('Nieprawidłowa kolejność drużyn.');
     res.json(await play(req, 'owner', async (tx, tournament, user) => {
       const stages = await loadStages(tx, tournament.id);
-      const [qualifier, playoffs] = stages;
-      if (!qualifier?.state || isBracket(qualifier.state) || !playoffs || !isBracketConfig(playoffs.config) || playoffs.state) {
-        throw new HttpError(409, 'NO_PLAYOFFS', 'Nie ma teraz playoffów do rozpoczęcia.');
+      const index = stages.findLastIndex((stage) => stage.state !== null);
+      const current = stages[index]?.state;
+      const next = stages[index + 1];
+      if (!current || isBracket(current) || !next) {
+        throw new HttpError(409, 'NO_NEXT_STAGE', 'Nie ma teraz fazy do rozpoczęcia.');
       }
-      const state = createPlayoffs(qualifier.state, { ...playoffs.config, teams: order.map(String) });
-      await saveState(tx, tournament.id, stages, playoffs, state);
-      await log(tx, tournament.id, user, 'start_playoffs', { stage: playoffs.position });
+      const state = createNextStage(current, next.config, (teams) => createStage(next.config, teams), order.map(String));
+      await saveState(tx, tournament.id, stages, next, state);
+      await log(tx, tournament.id, user, 'start_stage', { stage: next.position });
     }, 'play'));
   });
 

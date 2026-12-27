@@ -6,7 +6,7 @@ import type { RoundProposalView, StageView } from './play.ts';
 
 export type StageConfig =
   | { format: 'swiss'; bestOf: BestOf; decidingBestOf: BestOf }
-  /** `advance` drużyn wychodzi z każdej grupy; bez playoffów zawsze jedna, czyli zwycięzca grupy. */
+  /** `advance` drużyn wychodzi z każdej grupy; w ostatniej fazie zawsze jedna, czyli zwycięzca grupy. */
   | { format: 'groups'; bestOf: BestOf; groups: number; advance: number }
   | { format: 'single_elimination'; bestOf: BestOf; finalBestOf: BestOf; thirdPlace: boolean }
   /** `finalBestOf` dotyczy wielkiego finału, w którym gra się jeden mecz bez przewagi. */
@@ -79,8 +79,8 @@ export interface Tournament extends TournamentSummary {
   play: StageView[];
   /** Pary do zatwierdzenia; tylko dla organizatora, gdy pora na nową rundę Swiss. */
   proposal: RoundProposalView | null;
-  /** Awansujący w kolejności tabeli; tylko dla organizatora, gdy pora na playoffy. */
-  playoffSeeds: number[] | null;
+  /** Awansujący w kolejności rozstawienia; tylko dla organizatora, gdy pora na następną fazę. */
+  nextSeeds: number[] | null;
 }
 
 /** Tyle przed startem kapitanowie mogą zacząć potwierdzać obecność. */
@@ -90,18 +90,48 @@ export const MAX_SERVERS = 10;
 export const MAX_ANNOUNCEMENTS = 20;
 export const MAX_ANNOUNCEMENT = 1000;
 
-/** Czy da się rozegrać turniej w tym formacie przy tylu drużynach. */
-export function allowsTeamCount(stages: readonly StageConfig[], count: number): boolean {
-  const [first, next] = stages;
-  if (first?.format === 'swiss') return count === 8 || count === 16;
-  if (first?.format === 'groups') {
-    const smallest = Math.floor(count / first.groups);
-    const advancing = first.groups * first.advance;
-    if (smallest < MIN_GROUP_SIZE || smallest <= first.advance) return false;
-    if (Math.ceil(count / first.groups) > MAX_GROUP_SIZE) return false;
-    if (next && (advancing < MIN_TEAMS || advancing > MAX_TEAMS)) return false;
+export const MAX_STAGES = 3;
+
+/** Ile drużyn przejdzie dalej, gdy do fazy wejdzie `count`; null, gdy przy tylu faza nie ruszy. */
+function advancing(stage: StageConfig, count: number): number | null {
+  if (!Number.isInteger(count) || count < MIN_TEAMS || count > MAX_TEAMS) return null;
+  if (stage.format === 'swiss') return count === 8 || count === 16 ? count / 2 : null;
+  if (stage.format !== 'groups') return 1;
+  const smallest = Math.floor(count / stage.groups);
+  if (smallest < MIN_GROUP_SIZE || smallest <= stage.advance || Math.ceil(count / stage.groups) > MAX_GROUP_SIZE) return null;
+  return stage.groups * stage.advance;
+}
+
+export interface Misfit {
+  /** Numer fazy od 1. */
+  position: number;
+  /** Tyle drużyn by do niej weszło. */
+  teams: number;
+}
+
+/** Pierwsza faza, która nie ruszy, gdy turniej zacznie `count` drużyn. */
+export function findMisfit(stages: readonly StageConfig[], count: number): Misfit | null {
+  let teams = count;
+  for (const [index, stage] of stages.entries()) {
+    const next = advancing(stage, teams);
+    if (next === null) return { position: index + 1, teams };
+    teams = next;
   }
-  return Number.isInteger(count) && count >= MIN_TEAMS && count <= MAX_TEAMS;
+  return null;
+}
+
+/** Czy da się rozegrać turniej w tym formacie przy tylu drużynach. */
+export const allowsTeamCount = (stages: readonly StageConfig[], count: number): boolean => findMisfit(stages, count) === null;
+
+/** Faza, której nie da się zapełnić przy żadnej liczbie drużyn; bierze próbę, która zaszła najdalej. */
+export function stuckStage(stages: readonly StageConfig[]): Misfit | null {
+  let stuck: Misfit | null = null;
+  for (let count = MIN_TEAMS; count <= MAX_TEAMS; count++) {
+    const misfit = findMisfit(stages, count);
+    if (!misfit) return null;
+    if (!stuck || misfit.position > stuck.position) stuck = misfit;
+  }
+  return stuck;
 }
 
 /** Wszystkie liczby drużyn, przy których ten format da się rozegrać. */

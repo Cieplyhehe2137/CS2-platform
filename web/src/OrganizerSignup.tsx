@@ -1,10 +1,9 @@
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { splitIntoGroups } from '../../src/engine/groups.ts';
-import { groupName } from '../../src/shared/play.ts';
 import { allowedTeamCounts } from '../../src/shared/tournament.ts';
 import type { Registration, Tournament } from '../../src/shared/tournament.ts';
 import { api, messageOf } from './api.ts';
+import { GroupSplit } from './GroupSplit.tsx';
 import type { PlayProps } from './play-helpers.tsx';
 import { OrganizerTools } from './OrganizerTools.tsx';
 import { moved, SeedInput } from './SeedInput.tsx';
@@ -64,7 +63,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
           ? <p>Zapisy są zamknięte, a liczba drużyn pasuje do formatu.</p>
           : <p className="error">
               Przy {accepted.length} przyjętych drużynach ten format nie ruszy.
-              {first?.format === 'swiss' ? ' Swiss wymaga dokładnie 8 lub 16.' : ` Potrzeba od ${counts[0]} do ${counts.at(-1)}.`}
+              {first?.format === 'swiss' ? ` Potrzeba dokładnie ${counts.join(' lub ')}.` : ` Potrzeba od ${counts[0]} do ${counts.at(-1)}.`}
               {' '}Zmień format albo otwórz zapisy, ustawiając późniejszy termin.
             </p>
       )}
@@ -119,15 +118,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
         ))}
       </ol>
       {first?.format === 'groups' && first.groups > 1 && rightCount && (
-        <>
-          <h3>Podział na grupy</h3>
-          <p className="muted">Wynika z rozstawienia. Zmieni się, gdy przesuniesz drużyny.</p>
-          <dl className="facts">
-            {splitIntoGroups(accepted, first.groups).map((entries, index) => (
-              <Fragment key={index}><dt>{groupName(index + 1)}</dt><dd>{entries.map((entry) => entry.team.name).join(', ')}</dd></Fragment>
-            ))}
-          </dl>
-        </>
+        <GroupSplit names={accepted.map((entry) => entry.team.name)} groups={first.groups} />
       )}
       {rejected.length > 0 && (
         <>

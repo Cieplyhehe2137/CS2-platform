@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createPlayoffs, createSingleElimination, createSwiss, EngineError, isSwissFinished,
+  createSingleElimination, createSwiss, EngineError, isSwissFinished,
   proposeSwissRound, publishSwissRound, setSingleEliminationWithdrawal, setSwissWithdrawal,
   singleEliminationMatches, singleEliminationPodium, swissMatches, swissStandings,
   updateSingleElimination, updateSwiss,
 } from '../src/engine/index.ts';
 import type { Match, MatchAction, SingleEliminationState, SwissState } from '../src/engine/index.ts';
-import { random, teams, win } from './helpers.ts';
+import { createPlayoffs, random, teams, win } from './helpers.ts';
 
 type Rng = () => number;
 

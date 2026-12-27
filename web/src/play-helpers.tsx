@@ -57,12 +57,19 @@ export function roundsOf(stage: StageView) {
   }));
 }
 
-function labelOf({ stage, match }: StageMatch): string {
+/** Numer fazy dodajemy tylko, gdy turniej ma dwie takie same, np. dwa etapy Swiss. */
+export function stageName({ stages }: Tournament, { format, position }: StageView): string {
+  const name = format === 'swiss' ? 'Swiss' : format === 'groups' ? 'Grupy' : 'Playoffy';
+  return stages.filter((stage) => stage.format === format).length > 1 ? `${name}, faza ${position}` : name;
+}
+
+function labelOf(tournament: Tournament, { stage, match }: StageMatch): string {
   if (match.key === THIRD_PLACE) return 'Mecz o 3. miejsce';
-  if (stage.format === 'swiss') return `Swiss, runda ${match.round}`;
+  if (stage.format === 'swiss') return `${stageName(tournament, stage)}, runda ${match.round}`;
   if (stage.format === 'groups') {
     const isSingle = stage.matches.every((other) => other.group === match.group);
-    return `${isSingle ? '' : `${groupName(match.group!)}, `}kolejka ${match.round}`;
+    const repeated = tournament.stages.filter((entry) => entry.format === 'groups').length > 1;
+    return `${repeated ? `Faza ${stage.position}, ` : ''}${isSingle ? '' : `${groupName(match.group!)}, `}kolejka ${match.round}`;
   }
   if (match.bracket === 'final') return 'Wielki finał';
   if (match.bracket) {
@@ -88,7 +95,7 @@ export function MatchGrid({ tournament, busy, change, matches, labels = false, o
         const { stage, match } = entry;
         return (
           <MatchCard key={`${stage.position}/${match.key}/${match.teamA}/${match.teamB}`} stage={stage.position} match={match}
-            label={labels ? labelOf(entry) : undefined} nameOf={nameOf} busy={busy} change={change} open={open} />
+            label={labels ? labelOf(tournament, entry) : undefined} nameOf={nameOf} busy={busy} change={change} open={open} />
         );
       })}
     </div>

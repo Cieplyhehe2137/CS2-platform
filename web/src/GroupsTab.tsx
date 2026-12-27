@@ -1,31 +1,36 @@
 import { Link } from 'react-router-dom';
 import { groupName } from '../../src/shared/play.ts';
-import { MatchGrid, roundsOf } from './play-helpers.tsx';
+import type { StageView } from '../../src/shared/play.ts';
+import { isBracketConfig } from '../../src/shared/tournament.ts';
+import { MatchGrid, roundsOf, stageName } from './play-helpers.tsx';
 import type { PlayProps } from './play-helpers.tsx';
 import { Avatar } from './session.tsx';
 
 const signed = (value: number) => (value > 0 ? `+${value}` : String(value));
 
-export function GroupsTab(props: PlayProps) {
+/** Najpierw faza, która trwa. */
+export const GroupsTab = (props: PlayProps) => props.tournament.play.filter((stage) => stage.format === 'groups').toReversed()
+  .map((stage) => <GroupStage key={stage.position} {...props} stage={stage} />);
+
+function GroupStage({ stage, ...props }: PlayProps & { stage: StageView }) {
   const { tournament } = props;
-  const stage = tournament.play.find((entry) => entry.format === 'groups');
-  const config = tournament.stages.find((entry) => entry.format === 'groups');
-  if (!stage || config?.format !== 'groups') return null;
+  const config = tournament.stages[stage.position - 1];
+  if (config?.format !== 'groups') return null;
   const teams = new Map(tournament.registrations.map((entry) => [entry.id, entry.team]));
   const single = config.groups === 1;
   const rounds = roundsOf(stage);
   // Przy wielu meczach otwarta jest tylko kolejka, która trwa, a po fazie żadna.
   const isLong = stage.matches.length > 48;
   const current = rounds.find((round) => round.matches.some((match) => match.status !== 'finished'))?.name;
-  const hasPlayoffs = tournament.stages.length > 1;
-  const status = hasPlayoffs
+  const next = tournament.stages[stage.position];
+  const status = next
     ? { active: 'Gra dalej', advanced: 'Awans', eliminated: 'Odpada' }
     : { active: 'Gra dalej', advanced: single ? 'Zwycięzca' : 'Wygrywa grupę', eliminated: 'Koniec gry' };
   return (
     <section>
-      <h2>{single ? 'Tabela' : 'Grupy'}</h2>
+      <h2>{single ? stageName(tournament, stage).replace('Grupy', 'Tabela') : stageName(tournament, stage)}</h2>
       <p className="muted">
-        {hasPlayoffs && `Do playoffów wchodzi z ${single ? 'tabeli' : 'każdej grupy'}: ${config.advance}. `}
+        {next && `Do ${isBracketConfig(next) ? 'playoffów' : 'następnej fazy'} wchodzi z ${single ? 'tabeli' : 'każdej grupy'}: ${config.advance}. `}
         Przy równej liczbie wygranych decydują mecze między tymi drużynami, potem różnica map, różnica rund i rozstawienie.
       </p>
       <div className="group-tables">

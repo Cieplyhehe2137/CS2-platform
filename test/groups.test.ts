@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  cheapestAssignment, createGroups, createPlayoffs, groupMatches, groupStandings, isGroupsFinished, playoffsMatchQualifier,
+  cheapestAssignment, createGroups, groupMatches, groupStandings, isGroupsFinished, matchesQualifier,
   qualifiedTeams, setGroupsWithdrawal, singleEliminationMatches, splitIntoGroups, updateGroups,
 } from '../src/engine/index.ts';
 import type { GroupsState, MapScore, Match } from '../src/engine/index.ts';
-import { random, teams, throwsCode, win } from './helpers.ts';
+import { createPlayoffs, random, teams, throwsCode, win } from './helpers.ts';
 
 const seedOf = (team: string | null) => Number(team!.slice(1));
 /** Rozgrywa wszystko; domyślnie wygrywa wyżej rozstawiony. */
@@ -141,11 +141,11 @@ test('przypisanie jest najtańsze: tyle samo co przy sprawdzeniu wszystkich kole
 test('korekta w grupie zmienia zgodność z playoffami', () => {
   const state = finish(createGroups({ teams: teams(8), groups: 2, advance: 2 }));
   const playoffs = createPlayoffs(state);
-  assert.equal(playoffsMatchQualifier(state, playoffs), true);
+  assert.equal(matchesQualifier(state, playoffs), true);
   // Grupa A to T1, T4, T5, T8. T5 wygrywa z T4 i wchodzi na jego miejsce.
   const match = groupMatches(state).find((entry) => [entry.teamA, entry.teamB].toSorted().join() === 'T4,T5')!;
   const corrected = updateGroups(state, match.id, { type: 'correct', result: win(match.teamA === 'T5' ? 'A' : 'B') });
-  assert.equal(playoffsMatchQualifier(corrected, playoffs), false);
+  assert.equal(matchesQualifier(corrected, playoffs), false);
   throwsCode(() => createPlayoffs(updateGroups(state, match.id, { type: 'reset' })), 'INVALID_STATE');
 });
 

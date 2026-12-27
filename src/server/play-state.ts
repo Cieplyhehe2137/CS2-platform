@@ -2,7 +2,7 @@ import type { PoolConnection } from 'mysql2/promise';
 import {
   bracketPodium, createDoubleElimination, createGroups, createSingleElimination, createSwiss, doubleEliminationMatches, groupMatches, groupStandings,
   isBracket, isQualifierFinished,
-  playoffsMatchQualifier, proposeSwissRound, qualifiedTeams, setDoubleEliminationWithdrawal,
+  matchesQualifier, proposeSwissRound, qualifiedTeams, setDoubleEliminationWithdrawal,
   setGroupsWithdrawal, setSingleEliminationWithdrawal, setSwissWithdrawal, singleEliminationMatches, swissMatches, swissStandings,
   updateDoubleElimination, updateGroups, updateSingleElimination, updateSwiss,
 } from '../engine/index.ts';
@@ -100,10 +100,10 @@ function standingsOf(state: StageState): StandingView[] {
   return [];
 }
 
-/** Czy zmiana w poprzedniej fazie zmieniła kolejność awansujących, z której wzięło się rozstawienie. */
-const sameSeeds = (before: StageState, after: QualifierState) =>
+/** Czy po zmianie fazy zostaje ta sama kolejność awansujących, z której wzięło się rozstawienie następnej. */
+const sameSeeds = (before: StageState, after: QualifierState, next: StageConfig) =>
   !isBracket(before) && isQualifierFinished(before)
-  && qualifiedTeams(before).join() === qualifiedTeams(after).join();
+  && qualifiedTeams(before, next).join() === qualifiedTeams(after, next).join();
 
 export async function openReports(db: Queryable, stageId: number): Promise<OpenReport[]> {
   const found = await rows<OpenReport>(db, `
@@ -173,22 +173,24 @@ export function vetoOf(state: StageState, match: Match, pool: string[] | null, m
 }
 
 /**
- * Zapisuje nowy stan fazy i sprząta to, co przestało być aktualne: nietknięte playoffy
+ * Zapisuje nowy stan fazy i sprząta to, co przestało być aktualne: nietknięte następne fazy
  * po zmianie awansujących lub ich kolejności, terminy usuniętych meczów, veta i dane meczów z innymi drużynami, wezwania zakończonych i zgłoszenia rozstrzygniętych.
  */
 export async function saveState(
   tx: PoolConnection, tournamentId: number, stages: Stage[], changed: Stage, state: StageState,
 ): Promise<void> {
-  const next = stages.map((stage) => (stage.id === changed.id ? { ...stage, state } : stage));
-  const [first, second] = next;
-  if (first?.state && !isBracket(first.state) && second?.state && isBracket(second.state)) {
-    const started = Object.keys(second.state.records).length > 0;
-    const matching = playoffsMatchQualifier(first.state, second.state);
+  const next = stages.map((stage) => ({ ...stage, state: stage.id === changed.id ? state : stage.state }));
+  const later = next.filter((stage) => stage.position > changed.position);
+  const [following] = later;
+  if (!isBracket(state) && following?.state) {
+    const started = later.some((stage) => stage.state && Object.keys(stage.state.records).length > 0);
+    const matching = matchesQualifier(state, following.state);
     if (started && !matching) {
-      throw new HttpError(409, 'PLAYOFFS_STARTED', 'Ta zmiana wpływa na awans, a playoffy już ruszyły. Najpierw zresetuj mecze playoff.');
+      throw new HttpError(409, 'NEXT_STAGE_STARTED', 'Ta zmiana wpływa na awans, a następna faza już ruszyła. Najpierw zresetuj jej mecze.');
     }
-    const before = stages[0]!.state!;
-    if (!matching || (!started && !sameSeeds(before, first.state))) second.state = null;
+    if (!matching || (!started && !sameSeeds(changed.state!, state, following.config))) {
+      for (const stage of later) stage.state = null;
+    }
   }
 
   for (const stage of next) {
@@ -243,14 +245,14 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
   viewerId: number | null;
   /** Kapitan każdego zgłoszenia. */
   captains: Map<number, number | undefined>;
-}): Promise<{ view: Pick<Tournament, 'play' | 'proposal' | 'playoffSeeds'>; withdrawn: Set<number> }> {
+}): Promise<{ view: Pick<Tournament, 'play' | 'proposal' | 'nextSeeds'>; withdrawn: Set<number> }> {
   const id = (team: string | null) => (team === null ? null : Number(team));
   const isMine = (team: string | null) =>
     team !== null && viewer.viewerId !== null && viewer.captains.get(Number(team)) === viewer.viewerId;
   const play: StageView[] = [];
   const withdrawn = new Set<number>();
   let proposal: Tournament['proposal'] = null;
-  let playoffSeeds: Tournament['playoffSeeds'] = null;
+  let nextSeeds: Tournament['nextSeeds'] = null;
 
   for (const { id: stageId, position, state } of stages) {
     if (!state) continue;
@@ -327,10 +329,11 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
           const ids = ([a, b]: [string, string]): [number, number] => [Number(a), Number(b)];
           proposal = { round: state.rounds.length + 1, pairs: pairs.map(ids), rematches: rematches.map(ids) };
         }
-      } else if (stages.some((stage) => stage.position > position && !stage.state)) {
-        playoffSeeds = qualifiedTeams(state).map(Number);
+      } else {
+        const next = stages.find((stage) => stage.position === position + 1);
+        if (next && !next.state) nextSeeds = qualifiedTeams(state, next.config).map(Number);
       }
     }
   }
-  return { view: { play, proposal, playoffSeeds }, withdrawn };
+  return { view: { play, proposal, nextSeeds }, withdrawn };
 }
