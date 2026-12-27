@@ -16,6 +16,8 @@ import { checkInOpen, invalid, notOwner, SELECT_TOURNAMENT, slugParam, summary, 
 import type { TournamentRow } from './tournament-access.ts';
 
 const MAX_RULES = 10_000;
+/** Tyle zakończonych turniejów pokazuje strona główna. */
+const RECENT = 3;
 
 const slugify = (name: string) => name
   .toLowerCase()
@@ -108,12 +110,15 @@ export function tournamentsRouter(db: Db): Router {
 
   router.get('/tournaments', async (req, res) => {
     const viewer = await currentUser(db, req);
-    const found = await rows<TournamentRow>(db, `${SELECT_TOURNAMENT}
-      WHERE t.status <> 'draft' OR t.owner_id = ?
-        OR t.id IN (SELECT tournament_id FROM tournament_co_organizers WHERE user_id = ?)
+    const current = await rows<TournamentRow>(db, `${SELECT_TOURNAMENT}
+      WHERE t.status IN ('published', 'running') OR (t.status = 'draft' AND (t.owner_id = ?
+        OR t.id IN (SELECT tournament_id FROM tournament_co_organizers WHERE user_id = ?)))
       ORDER BY t.starts_at DESC, t.id DESC LIMIT 100`,
     [viewer?.id ?? 0, viewer?.id ?? 0]);
-    res.json(found.map(summary));
+    // Starsze są w archiwum.
+    const finished = await rows<TournamentRow>(db, `${SELECT_TOURNAMENT}
+      WHERE t.status = 'finished' ORDER BY t.finished_at DESC, t.id DESC LIMIT ${RECENT}`);
+    res.json([...current, ...finished].map(summary));
   });
 
   router.post('/tournaments', async (req, res) => {
@@ -143,8 +148,9 @@ export function tournamentsRouter(db: Db): Router {
   });
 
   router.put('/tournaments/:slug', async (req, res) => {
-    res.json(await edit(req, 'organizer', async (tx, { id, acceptedTeams, startsAt }) => {
+    res.json(await edit(req, 'organizer', async (tx, { id, acceptedTeams, startsAt, endsAt }) => {
       const values = settings(req);
+      if (endsAt && values.startsAt > endsAt) throw invalid('Start wypada po planowanym końcu turnieju. Najpierw zmień datę końca.');
       if (values.maxTeams < acceptedTeams) {
         throw new HttpError(409, 'TOO_MANY_ACCEPTED', `Przyjęto już ${acceptedTeams} drużyn, więc limit nie może być niższy.`);
       }

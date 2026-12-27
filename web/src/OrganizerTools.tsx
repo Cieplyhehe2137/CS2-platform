@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from 'react';
 import type { Person } from '../../src/shared/api.ts';
 import { MAX_ANNOUNCEMENT, MAX_SERVERS } from '../../src/shared/tournament.ts';
 import type { Registration } from '../../src/shared/tournament.ts';
+import { DetailsForm } from './DetailsForm.tsx';
 import { formatDate } from './format.ts';
 import { PeopleSearch } from './PeopleSearch.tsx';
 import type { PlayProps } from './play-helpers.tsx';
@@ -13,6 +14,7 @@ export function OrganizerTools({ tournament, busy, change }: PlayProps) {
   const accepted = tournament.registrations.filter((entry) => entry.status === 'accepted');
   return (
     <>
+      <DetailsForm tournament={tournament} busy={busy} change={change} />
       <Announcements tournament={tournament} busy={busy} change={change} />
       <Stream key={tournament.streamUrl} tournament={tournament} busy={busy} change={change} />
       {tournament.isOwner && <CoOrganizers tournament={tournament} busy={busy} change={change} />}

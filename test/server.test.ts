@@ -11,13 +11,13 @@ import { loadConfig } from '../src/server/config.ts';
 import type { Config } from '../src/server/config.ts';
 import { createDb, migrate, rows, run, transaction } from '../src/server/db.ts';
 import type { Db } from '../src/server/db.ts';
-import { tournamentPage } from '../src/server/page.ts';
+import { tournamentPage, withPreview } from '../src/server/page.ts';
 import { withRcon } from '../src/server/rcon.ts';
 import { execFileSync } from 'node:child_process';
 import { fakeCs2 } from './fake-cs2.ts';
 import { ACTIVE_DUTY } from '../src/shared/cs2.ts';
 import type { Account, Invite, Person, Session, Team } from '../src/shared/api.ts';
-import type { Tournament, TournamentSettings, TournamentSummary } from '../src/shared/tournament.ts';
+import type { Archive, Tournament, TournamentSettings, TournamentSummary } from '../src/shared/tournament.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 const ORIGIN = 'http://localhost:5173';
@@ -66,7 +66,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 11);
+    assert.equal((await migrate(url!)).length, 12);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -305,8 +305,8 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     const { captain, path } = await teamWith(1);
     const upload = (data: Buffer, type = 'image/png') =>
       call<Team & { error: { code: string } }>(captain.cookie, 'PUT', `${path}/logo`, data, { 'content-type': type });
-    assert.equal(await code(upload(Buffer.from('<svg onload="x">'))), '400 INVALID_LOGO');
-    assert.equal(await code(upload(PNG, 'text/html')), '400 INVALID_LOGO');
+    assert.equal(await code(upload(Buffer.from('<svg onload="x">'))), '400 INVALID_IMAGE');
+    assert.equal(await code(upload(PNG, 'text/html')), '400 INVALID_IMAGE');
     assert.equal(await code(upload(Buffer.concat([PNG, Buffer.alloc(512 * 1024)]))), '413 TOO_LARGE');
     const first = (await upload(PNG)).body.logoUrl!;
     const image = await fetch(base + first);
@@ -1513,6 +1513,129 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await own('PUT', '/stages/1/matches/r1m1/result', { walkover: 'B' });
     await own('POST', '/stages/1/matches/r1m1/reset');
     assert.equal((await match('r1m1')).room.call, null);
+  });
+
+  test('strona turnieju: opis, nagrody i koniec, zawsze od organizatora', async () => {
+    const { act, own, captains, state } = await running(4, bracket(4));
+    const { a } = await captains('r1m1');
+    const details = { description: 'Finał na żywo: https://example.com', prizes: [{ name: '1. miejsce', prize: '500 zł' }], endsAt: inDays(5) };
+    const start = await state();
+    assert.deepEqual([start.description, start.prizes, start.endsAt, start.finishedAt, start.imageUrl], ['', [], null, null, null]);
+    assert.equal(await code(act(a, 'PUT', '/details', details)), '403 NOT_MANAGER');
+    const bad: [string, object][] = [
+      ['długi opis', { description: 'x'.repeat(5001) }],
+      ['bez opisu', { description: undefined }],
+      ['nagrody nie są listą', { prizes: 'dużo' }],
+      ['za dużo nagród', { prizes: Array(11).fill(details.prizes[0]) }],
+      ['pusta nagroda', { prizes: [{ name: '1. miejsce', prize: ' ' }] }],
+      ['nagroda bez pól', { prizes: [null] }],
+      ['koniec przed startem', { endsAt: inDays(1) }],
+      ['zła data', { endsAt: 'za tydzień' }],
+      ['brak daty', { endsAt: undefined }],
+    ];
+    for (const [name, change] of bad) {
+      assert.equal(await code(own('PUT', '/details', { ...details, ...change })), '400 INVALID_INPUT', name);
+    }
+    assert.equal((await own('PUT', '/details', details)).status, 200);
+    for (const [key, value] of Object.entries(details)) {
+      assert.deepEqual((await act('', 'GET', '')).body[key as keyof typeof details], value, key);
+    }
+    const cleared = (await own('PUT', '/details', { description: '', prizes: [], endsAt: null })).body;
+    assert.deepEqual([cleared.description, cleared.prizes, cleared.endsAt], ['', [], null]);
+  });
+
+  test('strona turnieju: start nie wypadnie po planowanym końcu', async () => {
+    const { owner, path } = await published();
+    const put = (suffix: string, body: object) => call(owner.cookie, 'PUT', path + suffix, body);
+    await put('/details', { description: '', prizes: [], endsAt: inDays(3) });
+    assert.equal(await code(put('', settings({ startsAt: inDays(4) }))), '400 INVALID_INPUT');
+    assert.equal((await put('', settings({ startsAt: inDays(3) }))).status, 200);
+  });
+
+  test('obrazek turnieju: sprawdzony, w podglądzie linku, a w szkicu niewidoczny', async () => {
+    const owner = await organizer();
+    const stranger = await organizer('obcy');
+    const { slug } = (await call<Tournament>(owner.cookie, 'POST', '/tournaments', settings())).body;
+    const path = `/tournaments/${slug}`;
+    const upload = (cookie: string, data: Buffer) =>
+      call<Tournament & { error: { code: string } }>(cookie, 'PUT', `${path}/image`, data, { 'content-type': 'image/png' });
+    assert.equal(await code(upload(owner.cookie, Buffer.from('<svg onload="x">'))), '400 INVALID_IMAGE');
+    assert.equal(await code(upload(owner.cookie, Buffer.concat([PNG, Buffer.alloc(1024 * 1024)]))), '413 TOO_LARGE');
+    const { imageUrl } = (await upload(owner.cookie, PNG)).body;
+    assert.match(imageUrl!, new RegExp(`^/api/tournaments/${slug}/image\\?v=[0-9a-f]{12}$`));
+
+    const get = (cookie = '') => fetch(base + imageUrl, { headers: { cookie } });
+    assert.equal((await get()).status, 404);
+    const draft = await get(owner.cookie);
+    assert.match(draft.headers.get('cache-control')!, /^private/);
+    assert.deepEqual(Buffer.from(await draft.arrayBuffer()), PNG);
+
+    await call(owner.cookie, 'POST', `${path}/publish`);
+    const image = await get();
+    assert.deepEqual([image.status, image.headers.get('content-type'), image.headers.get('x-content-type-options')], [200, 'image/png', 'nosniff']);
+    assert.equal(await code(upload(stranger.cookie, PNG)), '403 NOT_MANAGER');
+    assert.equal(await code(call(stranger.cookie, 'DELETE', `${path}/image`)), '403 NOT_MANAGER');
+    const [shown] = (await call<TournamentSummary[]>('', 'GET', '/tournaments')).body;
+    assert.equal(shown!.imageUrl, imageUrl);
+    assert.ok(withPreview('<title>x</title>', shown!, ORIGIN).includes(`og:image" content="${ORIGIN}${imageUrl}"`));
+    assert.equal((await call<Tournament>(owner.cookie, 'DELETE', `${path}/image`)).body.imageUrl, null);
+    assert.equal((await get()).status, 404);
+    assert.ok(!withPreview('<title>x</title>', { ...shown!, imageUrl: null }, ORIGIN).includes('og:image'));
+  });
+
+  test('archiwum: zakończone od ostatniego, ze zwycięzcą, stronami i wyszukiwaniem', async () => {
+    const { owner, path, own, state } = await running(4, bracket(4));
+    const archive = async (query = '') => (await call<Archive>('', 'GET', `/archive${query}`)).body;
+    assert.deepEqual(await archive(), { tournaments: [], more: false });
+    for (const key of ['r1m1', 'r1m2', 'r2m1']) await own('PUT', `/stages/1/matches/${key}/result`, maps('A'));
+    const { finishedAt, play } = await state();
+    assert.ok(Math.abs(Date.parse(finishedAt!) - Date.now()) < 60_000);
+    const { tournaments: [first] } = await archive();
+    const winner = (await state()).registrations.find((entry) => entry.id === play[0]!.matches.at(-1)!.winner)!.team;
+    assert.deepEqual([first!.finishedAt, first!.winner], [finishedAt, winner]);
+
+    // Korekta po końcu zostawia datę, a powrót do gry ją kasuje.
+    await run(db, "UPDATE tournaments SET finished_at = '2026-01-02 10:00:00'");
+    await own('PUT', '/stages/1/matches/r2m1/result', maps('B'));
+    assert.equal((await state()).finishedAt, '2026-01-02T10:00:00.000Z');
+    assert.notEqual((await archive()).tournaments[0]!.winner!.id, winner.id);
+    await own('POST', '/stages/1/matches/r2m1/reset');
+    assert.equal((await state()).finishedAt, null);
+    assert.deepEqual((await archive()).tournaments, []);
+    await own('PUT', '/stages/1/matches/r2m1/result', maps('A'));
+
+    // Trzydzieści dawnych turniejów: druga strona i tylko trzy na stronie głównej.
+    const { id } = (await rows<{ id: number }>(db, 'SELECT id FROM tournaments'))[0]!;
+    for (let i = 1; i <= 30; i++) {
+      await run(db, `INSERT INTO tournaments (owner_id, slug, name, rules, status, max_teams, registration_ends_at, starts_at, finished_at)
+        SELECT owner_id, ?, ?, '', 'finished', 4, starts_at, starts_at, ? FROM tournaments WHERE id = ?`,
+      [`dawny-${i}`, `Dawny 100% nr ${i}`, new Date(Date.UTC(2025, 0, i)), id]);
+    }
+    const [one, two] = [await archive(), await archive('?page=2')];
+    assert.deepEqual([one.tournaments.length, one.more, two.tournaments.length, two.more], [24, true, 7, false]);
+    assert.deepEqual([one.tournaments[0]!.slug, one.tournaments[1]!.slug, two.tournaments.at(-1)!.slug], [path.split('/').at(-1), 'dawny-30', 'dawny-1']);
+    assert.equal(one.tournaments[1]!.winner, null);
+    assert.equal((await call<TournamentSummary[]>(owner.cookie, 'GET', '/tournaments')).body.length, 3);
+    assert.deepEqual((await archive('?q=nr%2017')).tournaments.map(({ slug }) => slug), ['dawny-17']);
+    assert.equal((await archive('?q=100%25%20nr%203')).tournaments.length, 2);
+    assert.equal((await archive('?q=_')).tournaments.length, 0);
+    for (const page of ['0', '-1', 'x', '1.5']) assert.equal(await code(call('', 'GET', `/archive?page=${page}`)), '400 INVALID_INPUT');
+  });
+
+  test('archiwum: zwycięzca jednej grupy i jego brak przy kilku', async () => {
+    const winnerWith = async (groups: number, count: number) => {
+      const { own, state } = await running(count, settings({ maxTeams: count, stages: [{ format: 'groups', bestOf: 1, groups, advance: 1 }] }));
+      for (const { key } of (await state()).play[0]!.matches) await own('PUT', `/stages/1/matches/${key}/result`, { walkover: 'A' });
+      const { status, slug, play, registrations } = await state();
+      assert.equal(status, 'finished');
+      const { tournaments } = (await call<Archive>('', 'GET', '/archive')).body;
+      return { shown: tournaments.find((entry) => entry.slug === slug)!.winner?.id, first: registrations.find((entry) => entry.id === play[0]!.standings[0]!.team)!.team.id };
+    };
+    const single = await winnerWith(1, 4);
+    assert.equal(single.shown, single.first);
+    await run(db, 'DELETE FROM tournaments');
+    await run(db, 'DELETE FROM teams');
+    assert.equal((await winnerWith(2, 8)).shown, undefined);
   });
 
   test('BO5 tylko w finale, a transmisję turnieju ustawia organizator także w trakcie', async () => {

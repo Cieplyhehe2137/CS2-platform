@@ -12,6 +12,7 @@ import { OrganizerSignup } from './OrganizerSignup.tsx';
 import { OverviewTab } from './OverviewTab.tsx';
 import { ServersContext } from './ServerPanel.tsx';
 import { TeamsContext } from './MatchCard.tsx';
+import { RichText } from './RichText.tsx';
 import { Avatar, useSession } from './session.tsx';
 import { StatsTab } from './StatsTab.tsx';
 import { SwissTab } from './SwissTab.tsx';
@@ -88,7 +89,7 @@ export function TournamentPage() {
     { id: 'druzyny', name: 'Drużyny', show: true, view: <TeamsTab tournament={tournament} /> },
     {
       id: 'regulamin', name: 'Regulamin', show: tournament.rules !== '',
-      view: <section><h2>Regulamin</h2><p className="rules">{tournament.rules}</p></section>,
+      view: <section><h2>Regulamin</h2><RichText text={tournament.rules} /></section>,
     },
     {
       id: 'panel', name: 'Panel', show: tournament.canManage || (tournament.canJudge && started),
@@ -102,6 +103,7 @@ export function TournamentPage() {
 
   return (
     <TeamsContext value={teams}><ServersContext value={tournament.servers}>
+      {tournament.imageUrl && <img className="banner" src={tournament.imageUrl} alt="" />}
       <div className="hero with-lineup">
         <div className="hero-text">
         <p className="kicker">Turniej CS2</p>
@@ -109,6 +111,8 @@ export function TournamentPage() {
         <span className={`badge ${tournament.status}`}>{statusLabel(tournament)}</span>
         <div className="meta-chips">
           <span>Start: <strong>{formatDate(tournament.startsAt)}</strong></span>
+          {tournament.finishedAt ? <span>Zakończony: <strong>{formatDate(tournament.finishedAt)}</strong></span>
+            : tournament.endsAt && <span>Koniec: <strong>{formatDate(tournament.endsAt)}</strong></span>}
           <span>Drużyny: <strong>{tournament.acceptedTeams} z {tournament.maxTeams}</strong></span>
           <span>Organizator: <strong>{tournament.organizer}</strong></span>
         </div>

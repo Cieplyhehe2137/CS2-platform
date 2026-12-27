@@ -7,6 +7,7 @@ import { describeStage, formatDate } from './format.ts';
 import { LoginBox } from './LoginBox.tsx';
 import { allMatches, byRound, bySchedule, isOpen, MatchGrid, teamNames, THIRD_PLACE } from './play-helpers.tsx';
 import type { PlayProps } from './play-helpers.tsx';
+import { RichText } from './RichText.tsx';
 import { Avatar, useSession } from './session.tsx';
 
 const SHOWN = 3;
@@ -23,21 +24,26 @@ export function OverviewTab(props: PlayProps) {
   const upcoming = matches.filter((entry) => isOpen(entry) && !mine.includes(entry)).sort((a, b) => Number(b.match.status === 'live') - Number(a.match.status === 'live') || bySchedule(a, b)).slice(0, SHOWN);
   const results = matches.filter((entry) => entry.match.status === 'finished').toReversed()
     .sort((a, b) => byRound(b, a)).slice(0, SHOWN);
+  const hasMatches = matches.length > 0;
   const all = <Link to={`/turnieje/${tournament.slug}/mecze`}>Wszystkie mecze</Link>;
 
   return (
     <>
       {tournament.status === 'finished' && <Podium tournament={tournament} />}
       <Signup {...props} />
+      {!hasMatches && <About tournament={tournament} />}
       {mine.length > 0 && <section><h2>Twoje mecze</h2><MatchGrid {...props} matches={mine} labels open /></section>}
       {upcoming.length > 0 && <section><h2>Najbliższe mecze</h2><MatchGrid {...props} matches={upcoming} labels /></section>}
       {results.length > 0 && <section><h2>Ostatnie wyniki</h2><MatchGrid {...props} matches={results} labels /></section>}
-      {matches.length > 0 && <p>{all}</p>}
+      {hasMatches && <p>{all}</p>}
+      {hasMatches && <About tournament={tournament} />}
       {tournament.status === 'running' && matches.length === 0 && <p>Turniej wystartował. Organizator układa pierwszą rundę.</p>}
       <section>
         <h2>Informacje</h2>
         <dl className="facts">
           <dt>Start</dt><dd>{formatDate(tournament.startsAt)}</dd>
+          {tournament.endsAt && <><dt>Planowany koniec</dt><dd>{formatDate(tournament.endsAt)}</dd></>}
+          {tournament.finishedAt && <><dt>Zakończony</dt><dd>{formatDate(tournament.finishedAt)}</dd></>}
           {tournament.inviteOnly ? <><dt>Zapisy</dt><dd>Tylko na zaproszenie</dd></>
             : <><dt>Koniec zapisów</dt><dd>{formatDate(tournament.registrationEndsAt)}</dd></>}
           <dt>Format</dt><dd>{tournament.stages.map((stage, index) => (
@@ -50,6 +56,21 @@ export function OverviewTab(props: PlayProps) {
           {tournament.judges.length > 0 && <><dt>Sędziowie</dt><dd>{tournament.judges.map((judge) => judge.nick).join(', ')}</dd></>}
         </dl>
       </section>
+    </>
+  );
+}
+
+/** Przed meczami na górze, żeby zachęcić do zapisów, a potem pod nimi. */
+function About({ tournament: { description, prizes } }: { tournament: Tournament }) {
+  return (
+    <>
+      {description && <section><h2>O turnieju</h2><RichText text={description} /></section>}
+      {prizes.length > 0 && (
+        <section>
+          <h2>Nagrody</h2>
+          <dl className="facts">{prizes.map(({ name, prize }, index) => <Fragment key={index}><dt>{name}</dt><dd>{prize}</dd></Fragment>)}</dl>
+        </section>
+      )}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
 import type { MemberRole } from '../shared/api.ts';
-import type {
+import type { Prize,
   Registration, RegistrationStatus, Tournament, TournamentStatus, TournamentSummary,
 } from '../shared/tournament.ts';
 import { CHECK_IN_MINUTES } from '../shared/tournament.ts';
@@ -31,6 +31,11 @@ export interface TournamentRow {
   organizer: string;
   mapPool: string[] | null;
   streamUrl: string | null;
+  description: string | null;
+  prizes: Prize[] | null;
+  endsAt: Date | null;
+  finishedAt: Date | null;
+  imageVersion: string | null;
 }
 
 /** Turniej razem z osobami, które go prowadzą: właścicielem i współorganizatorami. */
@@ -43,7 +48,9 @@ export const SELECT_TOURNAMENT = `
          t.status = 'published' AND NOT t.invite_only AND t.registration_ends_at > UTC_TIMESTAMP() AS registrationOpen,
          (SELECT COUNT(*) FROM registrations r
           WHERE r.tournament_id = t.id AND r.status = 'accepted') AS acceptedTeams,
-         t.map_pool AS mapPool, t.stream_url AS streamUrl, u.nick AS organizer
+         t.map_pool AS mapPool, t.stream_url AS streamUrl, u.nick AS organizer,
+         t.description, t.prizes, t.ends_at AS endsAt, t.finished_at AS finishedAt,
+         (SELECT i.version FROM tournament_images i WHERE i.tournament_id = t.id) AS imageVersion
   FROM tournaments t JOIN users u ON u.id = t.owner_id`;
 
 export const checkInOpen = ({ status, startsAt }: TournamentRow) =>
@@ -62,6 +69,8 @@ export const summary = (row: TournamentRow): TournamentSummary => ({
   registrationOpen: row.registrationOpen === 1,
   registrationEndsAt: row.registrationEndsAt.toISOString(),
   startsAt: row.startsAt.toISOString(),
+  finishedAt: row.finishedAt?.toISOString() ?? null,
+  imageUrl: row.imageVersion ? `/api/tournaments/${row.slug}/image?v=${row.imageVersion}` : null,
   maxTeams: row.maxTeams,
   acceptedTeams: row.acceptedTeams,
 });
@@ -81,7 +90,7 @@ export function tournamentAccess(db: Db) {
       'SELECT user_id AS id FROM tournament_co_organizers WHERE tournament_id = ?', [row.id]);
     const organizerIds = [row.ownerId, ...coOrganizers.map(({ id }) => id)];
     if (row.status === 'draft' && !(viewer && organizerIds.includes(viewer.id))) throw notFound();
-    return { ...row, mapPool: fromJson(row.mapPool), organizerIds };
+    return { ...row, mapPool: fromJson(row.mapPool), prizes: fromJson(row.prizes), organizerIds };
   }
 
   async function show(slug: string, viewer: User | null): Promise<Tournament> {
@@ -129,6 +138,9 @@ export function tournamentAccess(db: Db) {
     return {
       ...summary(row),
       rules: row.rules,
+      description: row.description ?? '',
+      prizes: row.prizes ?? [],
+      endsAt: row.endsAt?.toISOString() ?? null,
       organizer: row.organizer,
       coOrganizers,
       canManage,

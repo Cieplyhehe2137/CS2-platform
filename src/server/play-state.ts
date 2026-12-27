@@ -243,7 +243,20 @@ export async function saveState(
     }
   }
   const finished = next.every((stage) => stage.state !== null && isFinished(stage.state));
-  await run(tx, 'UPDATE tournaments SET status = ? WHERE id = ?', [finished ? 'finished' : 'running', tournamentId]);
+  // Korekta po końcu nie zmienia daty; kasuje ją dopiero powrót do gry.
+  await run(tx, `UPDATE tournaments SET status = ?, finished_at = ${finished ? 'IFNULL(finished_at, UTC_TIMESTAMP())' : 'NULL'}
+    WHERE id = ?`, [finished ? 'finished' : 'running', tournamentId]);
+}
+
+/** Zwycięzca turnieju z jego ostatniej fazy; null, gdy nie ma jednego. */
+export function winnerOf(last: Stage | undefined): number | null {
+  if (!last?.state || !isFinished(last.state)) return null;
+  if (isBracket(last.state)) {
+    const { first } = bracketPodium(last.state);
+    return first === null ? null : Number(first);
+  }
+  const [first] = qualifiedTeams(last.state);
+  return last.config.format === 'groups' && last.config.groups === 1 && first ? Number(first) : null;
 }
 
 export async function playView(db: Queryable, stages: Stage[], mapPool: string[] | null, viewer: {
