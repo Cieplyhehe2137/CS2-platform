@@ -47,6 +47,6 @@ export function matchesQualifier(qualifier: QualifierState, next: QualifierState
   return isQualifierFinished(qualifier) && hasSameTeams(next.teams, qualifiedTeams(qualifier));
 }
 
-function hasSameTeams(a: readonly TeamId[], b: readonly TeamId[]): boolean {
-  return a.length === b.length && a.every((team) => b.includes(team));
+export function hasSameTeams(a: readonly TeamId[], b: readonly TeamId[]): boolean {
+  return a.length === b.length && new Set(a).size === a.length && a.every((team) => b.includes(team));
 }

@@ -91,6 +91,11 @@ export interface Tournament extends TournamentSummary {
   proposal: RoundProposalView | null;
   /** Awansujący w kolejności rozstawienia; tylko dla organizatora, gdy pora na następną fazę. */
   nextSeeds: number[] | null;
+  /**
+   * Miejsca drużyn w ostatniej fazie, w kolejności rozstawienia; tylko dla organizatora, gdy da się je jeszcze zmienić.
+   * `locked` to drużyny, które już grają, więc zostają na miejscu.
+   */
+  arrangement: { stage: number; teams: number[]; locked: number[] } | null;
 }
 
 /** Tyle przed startem kapitanowie mogą zacząć potwierdzać obecność. */

@@ -8,6 +8,7 @@ import { GroupSplit } from './GroupSplit.tsx';
 import { MatchCard } from './MatchCard.tsx';
 import type { Change } from './MatchCard.tsx';
 import { OrganizerTools } from './OrganizerTools.tsx';
+import { PairsEditor } from './PairsEditor.tsx';
 import { teamNames } from './play-helpers.tsx';
 import { moved, SeedInput } from './SeedInput.tsx';
 import type { PlayProps } from './play-helpers.tsx';
@@ -16,7 +17,7 @@ type NameOf = (team: number | null) => string;
 
 export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
   const nameOf = teamNames(tournament);
-  const { proposal, nextSeeds } = tournament;
+  const { proposal, nextSeeds, arrangement } = tournament;
   const judged = tournament.play.flatMap((stage) => stage.matches
     .filter((match) => match.canJudge)
     .map((match) => ({ stage: stage.position, match })));
@@ -55,6 +56,9 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
       )}
       {!proposal && !nextSeeds && reported.length === 0 && calls.length === 0 && (
         <p className="muted">Nic nie czeka na Twoją decyzję. Wyniki i terminy zmienisz po kliknięciu meczu.</p>
+      )}
+      {arrangement && (
+        <PairsEditor key={JSON.stringify(arrangement)} arrangement={arrangement} tournament={tournament} busy={busy} change={change} />
       )}
       {tournament.canManage && <OrganizerTools tournament={tournament} busy={busy} change={change} />}
       {tournament.canManage && <details>
@@ -162,6 +166,7 @@ const ACTIONS: Record<string, string> = {
   start_stage: 'Start następnej fazy',
   // Wpisy sprzed turniejów z trzema fazami.
   start_playoffs: 'Start playoffów',
+  change_pairs: 'Zmiana par',
   report: 'Zgłoszenie wyniku',
   confirm: 'Potwierdzenie wyniku',
   dispute: 'Spór',

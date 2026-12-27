@@ -4,3 +4,4 @@ export * from './swiss.ts';
 export * from './playoffs.ts';
 export * from './groups.ts';
 export * from './double-elimination.ts';
+export * from './arrange.ts';

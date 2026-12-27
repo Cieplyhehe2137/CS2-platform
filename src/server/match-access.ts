@@ -23,7 +23,7 @@ const ENGINE_MESSAGES: Record<EngineErrorCode, string> = {
   INVALID_PAIRING: 'Każda drużyna musi zagrać raz, z rywalem o tym samym bilansie.',
   INVALID_STATE: 'Tego nie da się teraz zrobić. Odśwież stronę.',
   NOT_FOUND: 'Nie ma takiego meczu lub drużyny w tej fazie.',
-  DEPENDENT_STARTED: 'Od tego wyniku zależą mecze, które już ruszyły. Najpierw je zresetuj',
+  DEPENDENT_STARTED: 'Ta zmiana wpływa na mecze, które już ruszyły. Najpierw je zresetuj',
 };
 
 export interface MatchContext {

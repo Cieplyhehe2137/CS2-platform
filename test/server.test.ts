@@ -1914,6 +1914,72 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.deepEqual((await by(owner, 'GET', '')).body.coOrganizers.map(({ id }) => id), [captain.id]);
   });
 
+  test('zmiana par: tylko organizator, bez rozpoczętych meczów i ze starej strony', async () => {
+    const { act, own, state, match, captains, squads, path } = await running(8, { ...bracket(8), mapPool: ACTIVE_DUTY });
+    const judge = await user('sedzia');
+    await own('PUT', `/judges/${judge.id}`);
+    const arrangement = async () => (await state()).arrangement!;
+    const swapped = (order: number[], a: number, b: number) => order.map((team) => (team === a ? b : team === b ? a : team));
+    const { teams: from, locked } = await arrangement();
+    assert.deepEqual([from.length, locked], [8, []]);
+    for (const cookie of ['', judge.cookie]) assert.equal((await act(cookie, 'GET', '')).body.arrangement, null);
+
+    const [one, two, three] = [await match('r1m1'), await match('r1m2'), await match('r1m3')];
+    // Veto i termin zmienianego meczu; veto ma zniknąć, termin zostać przy miejscu.
+    const { a, b } = await captains('r1m1');
+    const { next } = one.veto!;
+    assert.equal((await act(next!.team === 'A' ? a : b, 'POST', '/stages/1/matches/r1m1/veto', { step: 0, move: 'Nuke' })).status, 200);
+    const time = inDays(1);
+    await own('PUT', '/stages/1/matches/r1m1/schedule', { scheduledAt: time });
+
+    const to = swapped(from, one.teamB!, two.teamA!);
+    const body = { stage: 1, from, to };
+    assert.equal(await code(act(judge.cookie, 'PUT', '/arrangement', body)), '403 NOT_MANAGER');
+    assert.equal(await code(own('PUT', '/arrangement', { ...body, to: 'x' })), '400 INVALID_INPUT');
+    assert.equal(await code(own('PUT', '/arrangement', { ...body, to: to.with(0, to[1]!) })), '400 INVALID_CONFIG');
+    assert.equal(await code(own('PUT', '/arrangement', { ...body, stage: 2 })), '409 PAIRS_OUTDATED');
+    const results = await Promise.all([own('PUT', '/arrangement', body), own('PUT', '/arrangement', body)]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+    const after = await match('r1m1');
+    assert.deepEqual([after.teamA, after.teamB, after.veto!.steps.length, after.scheduledAt], [one.teamA, two.teamA, 0, time]);
+    assert.deepEqual([(await match('r1m2')).teamA, (await match('r1m2')).teamB], [one.teamB, two.teamB]);
+    const [entry] = (await call<{ action: string; details: { note: string } }[]>((await user('organizator')).cookie, 'GET', `${path}/history`)).body;
+    assert.equal(entry!.action, 'change_pairs');
+    assert.equal(entry!.details.note.split(', ').length, 2);
+
+    // Mecz w toku trzyma swoje drużyny, a reszta nadal się zamienia.
+    await own('PUT', '/stages/1/matches/r1m1/result', maps('A'));
+    const now = await arrangement();
+    assert.deepEqual(now.locked.toSorted(), [after.teamA, after.teamB].toSorted());
+    const blocked = await own('PUT', '/arrangement', { stage: 1, from: now.teams, to: swapped(now.teams, after.teamA!, three.teamA!) });
+    assert.deepEqual([blocked.status, blocked.body.error.code], [409, 'DEPENDENT_STARTED']);
+    assert.match(blocked.body.error.message, /runda 1, mecz 1/);
+    assert.equal((await own('PUT', '/arrangement', { stage: 1, from: now.teams, to: swapped(now.teams, one.teamB!, three.teamA!) })).status, 200);
+
+    // Mecz wczytany na serwer też się liczy, choć jeszcze nie ruszył.
+    const fresh = await arrangement();
+    const loaded = await match('r1m4');
+    const { insertId: serverId } = await run(db, `INSERT INTO game_servers (tournament_id, name, address, rcon_password)
+      SELECT id, 'S1', '127.0.0.1:27015', 'x' FROM tournaments`);
+    await run(db, `INSERT INTO server_matches (stage_id, match_key, team_a, team_b, server_id, token_hash, phase, maps)
+      SELECT id, 'r1m4', ?, ?, ?, ?, 'loaded', '[]' FROM stages`, [loaded.teamA, loaded.teamB, serverId, Buffer.alloc(32)]);
+    assert.ok((await arrangement()).locked.includes(loaded.teamA!));
+    assert.equal(await code(own('PUT', '/arrangement', { stage: 1, from: fresh.teams, to: swapped(fresh.teams, loaded.teamA!, one.teamB!) })), '409 GAME_LOADED');
+    assert.equal(squads.size, 8);
+  });
+
+  test('zmiana par: grupy tak, Swiss nie', async () => {
+    const groups = await running(8, settings({ stages: [{ format: 'groups', bestOf: 1, groups: 2, advance: 2 }, bracket(4).stages[0]!] }));
+    const { teams: from } = (await groups.state()).arrangement!;
+    const to = [from[1]!, from[0]!, ...from.slice(2)];
+    const { play } = (await groups.own('PUT', '/arrangement', { stage: 1, from, to })).body;
+    assert.deepEqual([from[0], from[1]].map((team) => play[0]!.standings.find((row) => row.team === team)!.group), [2, 1]);
+    for (const table of ['tournaments', 'teams', 'sessions', 'users']) await run(db, `DELETE FROM ${table}`);
+    const swiss = await running(8, swissOnly);
+    assert.equal((await swiss.state()).arrangement, null);
+    assert.equal(await code(swiss.own('PUT', '/arrangement', { stage: 1, from, to })), '409 NOT_ARRANGEABLE');
+  });
+
   test('współorganizatorów może być najwyżej pięciu', async () => {
     const { owner, path } = await published();
     const add = async (nick: string) => call(owner.cookie, 'PUT', `${path}/co-organizers/${(await user(nick)).id}`);
