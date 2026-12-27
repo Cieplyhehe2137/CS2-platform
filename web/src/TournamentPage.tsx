@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, Navigate, NavLink, useNavigate, useParams } from 'react-router-dom';
 import { isBracketConfig } from '../../src/shared/tournament.ts';
 import type { Tournament } from '../../src/shared/tournament.ts';
@@ -12,6 +12,8 @@ import { OrganizerSignup } from './OrganizerSignup.tsx';
 import { OverviewTab } from './OverviewTab.tsx';
 import { ServersContext } from './ServerPanel.tsx';
 import { TeamsContext } from './MatchCard.tsx';
+import type { PlayProps } from './play-helpers.tsx';
+import { ReportForm } from './ReportForm.tsx';
 import { RichText } from './RichText.tsx';
 import { Avatar, useSession } from './session.tsx';
 import { StatsTab } from './StatsTab.tsx';
@@ -25,7 +27,7 @@ export function NewTournamentPage() {
   const { user } = useSession();
   const navigate = useNavigate();
   useTitle('Nowy turniej');
-  if (!user?.isOrganizer) return <p>Turnieje mogą tworzyć tylko organizatorzy.</p>;
+  if (!user?.isOrganizer) return <p>Turnieje mogą tworzyć tylko organizatorzy. {user && <Link to="/konto">Poproś o tę rolę</Link>}</p>;
   return (
     <>
       <h1>Nowy turniej</h1>
@@ -56,6 +58,24 @@ function Announcements({ entries }: { entries: Tournament['announcements'] }) {
       {show(latest)}
       {older.length > 0 && <details><summary>Starsze ogłoszenia ({older.length})</summary>{older.map(show)}</details>}
     </aside>
+  );
+}
+
+/** Ukrywanie turnieju przez administratora strony. */
+function Visibility({ tournament: { hiddenReason }, busy, change }: PlayProps) {
+  const [reason, setReason] = useState('');
+  return (
+    <details className="report">
+      <summary>Administracja: {hiddenReason === null ? 'ukryj turniej' : 'turniej jest ukryty'}</summary>
+      {hiddenReason !== null ? <button disabled={busy} onClick={() => change('PUT', '/hidden', { reason: null })}>Pokaż turniej wszystkim</button> : (
+        <form className="card" onSubmit={(e) => { e.preventDefault(); void change('PUT', '/hidden', { reason }); }}>
+          <label>Powód (zobaczą go organizatorzy). Turniej zniknie dla wszystkich innych, także grających drużyn.
+            <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required />
+          </label>
+          <button className="quiet danger" disabled={busy}>Ukryj turniej</button>
+        </form>
+      )}
+    </details>
   );
 }
 
@@ -132,11 +152,18 @@ export function TournamentPage() {
         ))}
       </nav>
       {error && <p className="error" role="alert">{error}</p>}
+      {tournament.hiddenReason !== null && (
+        <p className="notice" role="status"><strong>Administrator ukrył ten turniej.</strong> Widzą go tylko organizatorzy i administrator. Powód: {tournament.hiddenReason}</p>
+      )}
       <Announcements entries={tournament.announcements} />
       {current.id === '' && waiting > 0 && (
         <p><Link to={`${base}/panel`}>Sprawy czekające na Twoją decyzję: {waiting}</Link></p>
       )}
       {current.view}
+      {user?.isAdmin && tournament.status !== 'draft' && <Visibility key={tournament.hiddenReason} {...props} />}
+      {current.id === '' && !tournament.canManage && !user?.isAdmin && (
+        <ReportForm key={slug} path={path} label="Zgłoś turniej administratorowi strony" hint="Co jest nie tak? Np. oszustwo z nagrodami albo obraźliwe treści. Spory o wynik rozstrzyga organizator." />
+      )}
     </ServersContext></TeamsContext>
   );
 }

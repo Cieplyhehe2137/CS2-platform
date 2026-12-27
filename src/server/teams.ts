@@ -4,7 +4,7 @@ import type { Request } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
 import { MAX_LOGO_BYTES, MAX_PLAYERS, MAX_SUBSTITUTES } from '../shared/api.ts';
 import type { FoundTeam, Invite, MemberRole, MyTeam, Team, TeamMember, TeamSummary } from '../shared/api.ts';
-import { containing, queryParam, requireOrganizer } from './admin.ts';
+import { containing, notBanned, queryParam, requireOrganizer } from './admin.ts';
 import { currentUser, requireUser } from './auth.ts';
 import type { User } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
@@ -57,7 +57,7 @@ function membersOf(db: Queryable, teamId: number): Promise<TeamMember[]> {
     WHERE m.team_id = ? ORDER BY m.role, m.joined_at, u.id`, [teamId]);
 }
 
-function nameAndTag(req: Request): { name: string; tag: string } {
+export function nameAndTag(req: Request): { name: string; tag: string } {
   const name = titleField(req, 'name', 32);
   const tag = textField(req, 'tag');
   if (!/^[\p{L}\p{N}]{2,5}$/u.test(tag)) {
@@ -66,7 +66,7 @@ function nameAndTag(req: Request): { name: string; tag: string } {
   return { name, tag };
 }
 
-async function withUniqueName<T>(work: () => Promise<T>): Promise<T> {
+export async function withUniqueName<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
@@ -84,7 +84,7 @@ export function teamsRouter(db: Db): Router {
     const tournaments = await rows<{ slug: string; name: string; startsAt: Date }>(db, `
       SELECT t.slug, t.name, t.starts_at AS startsAt
       FROM registrations r JOIN tournaments t ON t.id = r.tournament_id
-      WHERE r.team_id = ? AND r.status = 'accepted' AND t.status <> 'draft'
+      WHERE r.team_id = ? AND r.status = 'accepted' AND t.status <> 'draft' AND t.hidden_reason IS NULL
       ORDER BY t.starts_at DESC`, [teamId]);
     return {
       ...summary(team),
@@ -128,7 +128,7 @@ export function teamsRouter(db: Db): Router {
   const freeRole = (members: TeamMember[]): MemberRole | null =>
     hasRoom(members, 'player') ? 'player' : hasRoom(members, 'substitute') ? 'substitute' : null;
 
-  router.post('/teams', async (req, res) => {
+  router.post('/teams', notBanned(db), async (req, res) => {
     const user = await requireUser(db, req);
     const { name, tag } = nameAndTag(req);
     const teamId = await withUniqueName(() => transaction(db, async (tx) => {
@@ -159,7 +159,7 @@ export function teamsRouter(db: Db): Router {
     res.json(await show(idParam(req, 'id'), await currentUser(db, req)));
   });
 
-  router.patch('/teams/:id', async (req, res) => {
+  router.patch('/teams/:id', notBanned(db), async (req, res) => {
     const { user, teamId } = await withUniqueName(() => editTeam(req, async (tx) => {
       const { name, tag } = nameAndTag(req);
       await run(tx, 'UPDATE teams SET name = ?, tag = ? WHERE id = ?', [name, tag, idParam(req, 'id')]);
@@ -190,6 +190,7 @@ export function teamsRouter(db: Db): Router {
   });
 
   router.put('/teams/:id/logo',
+    notBanned(db),
     imageBody(MAX_LOGO_BYTES),
     async (req, res) => {
       const { mime, version, data } = imageField(req);

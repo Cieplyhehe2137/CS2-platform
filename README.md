@@ -49,7 +49,14 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
   raz zalogować. Na `/administracja` nadaje i odbiera rolę organizatora oraz banuje.
   `npm run organizer -- <SteamID64>` daje samą rolę organizatora.
 - Ban jest przypisany do SteamID, więc przeżywa usunięcie konta. Blokuje zgłoszenie drużyny,
-  jej przyjęcie i start turnieju, ale nie przerywa trwającego.
+  jej przyjęcie i start turnieju, ale nie przerywa trwającego. Zbanowany nie zmieni też niczego,
+  co widzą inni: nazwy, logo, turnieju ani ogłoszeń (`notBanned`).
+- Każdy zalogowany może zgłosić drużynę albo turniej administratorowi oraz poprosić o rolę
+  organizatora. Sprawy czekają na `/administracja`, a ich treść znika po decyzji. Po odmowie
+  poprosić ponownie można po 14 dniach.
+- Administrator zmienia nazwę i tag cudzej drużyny, usuwa jej logo i ukrywa turnieje. Ukryty
+  turniej widzą tylko jego organizatorzy i administrator, ale nic z niego nie ginie.
+  Decyzje administratora są w `moderation_log`.
 - Właściciel turnieju dodaje współorganizatorów. Mogą w nim wszystko to, co on, także
   rozstrzygać własne mecze, ale nie usuną turnieju ani nie zmienią tej listy. Nie potrzebują
   roli organizatora na stronie i nie dostają przez to prawa do tworzenia turniejów.

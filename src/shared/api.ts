@@ -45,6 +45,36 @@ export interface Account extends Omit<Person, 'id'> {
   ban: Ban | null;
 }
 
+export const MAX_REPORT = 500;
+/** Po odmowie o rolę organizatora można poprosić ponownie dopiero po tylu dniach. */
+export const REQUEST_AGAIN_DAYS = 14;
+
+/** Wniosek zalogowanego gracza o rolę organizatora. */
+export interface OrganizerRequest {
+  status: 'none' | 'pending' | 'rejected';
+  /** Od kiedy po odmowie można poprosić ponownie. */
+  againAt: string | null;
+}
+
+export type ReportKind = 'teams' | 'tournaments';
+
+/** Sprawy administratora. */
+export interface Moderation {
+  requests: { user: Person; note: string; createdAt: string }[];
+  /** Zebrane po drużynie albo turnieju, od najstarszego zgłoszenia. */
+  reports: {
+    kind: ReportKind;
+    id: number;
+    name: string;
+    /** Adres na stronie. */
+    path: string;
+    entries: { reporter: string; reason: string; createdAt: string }[];
+  }[];
+  hidden: { slug: string; name: string; reason: string }[];
+  /** Ostatnie decyzje. */
+  log: { id: number; actor: string; action: string; subject: string; createdAt: string }[];
+}
+
 export interface Me {
   id: number;
   nick: string;
@@ -52,6 +82,8 @@ export interface Me {
   isOrganizer: boolean;
   isAdmin: boolean;
   ban: Ban | null;
+  /** Sprawy czekające na administratora; dla innych zawsze 0. */
+  toModerate: number;
   teams: MyTeam[];
 }
 

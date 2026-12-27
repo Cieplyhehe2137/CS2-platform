@@ -36,6 +36,7 @@ export function Home() {
           {user.isOrganizer && <Link className="button end" to="/nowy-turniej">Utwórz turniej</Link>}
         </div>
         <div style={{ marginTop: 20 }}><TournamentList /></div>
+        {!user.isOrganizer && <p className="muted">Chcesz zrobić własny turniej? <Link to="/konto">Poproś o rolę organizatora</Link>.</p>}
       </section>
       <aside>
         <h2>Twoje drużyny</h2>

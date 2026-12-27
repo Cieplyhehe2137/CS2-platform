@@ -12,6 +12,7 @@ import { detailsRouter } from './details.ts';
 import { gameEventsRouter, gameServerRouter } from './game-server.ts';
 import { HttpError } from './http.ts';
 import { invitesRouter } from './invites.ts';
+import { countCases, moderationRouter } from './moderation.ts';
 import { tournamentPage } from './page.ts';
 import { playRouter } from './play.ts';
 import { staffRouter } from './staff.ts';
@@ -50,7 +51,10 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
   app.get('/api/session', async (req, res) => {
     const user = await currentUser(db, req);
     const session: Session = {
-      user: user && { ...user, teams: await teamsOf(db, user.id), ban: await banOf(db, user.id) },
+      user: user && {
+        ...user, teams: await teamsOf(db, user.id), ban: await banOf(db, user.id),
+        toModerate: user.isAdmin ? await countCases(db) : 0,
+      },
       devLogin: config.devLogin,
     };
     res.json(session);
@@ -65,6 +69,7 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
   app.use('/api', statsRouter(db));
   app.use('/api', staffRouter(db));
   app.use('/api', adminRouter(db));
+  app.use('/api', moderationRouter(db));
   app.use('/api', () => {
     throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiego adresu.');
   });

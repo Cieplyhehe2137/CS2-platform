@@ -7,6 +7,7 @@ import type { TeamStats } from '../../src/shared/stats.ts';
 import { api, messageOf } from './api.ts';
 import { CopyLink } from './CopyLink.tsx';
 import { formatDate } from './format.ts';
+import { ReportForm } from './ReportForm.tsx';
 import { Avatar, useSession } from './session.tsx';
 import { StatsTable } from './StatsTable.tsx';
 import { TeamForm } from './TeamForm.tsx';
@@ -55,6 +56,15 @@ export function TeamPage() {
       await api('DELETE', path);
       await refresh();
       navigate('/');
+    } catch (cause) {
+      setError(messageOf(cause));
+    }
+  };
+  const removeLogo = async () => {
+    if (!window.confirm(`Usunąć logo drużyny ${team.name}?`)) return;
+    try {
+      await api('DELETE', `/admin${path}/logo`);
+      setTeam({ ...team, logoUrl: null });
     } catch (cause) {
       setError(messageOf(cause));
     }
@@ -155,6 +165,16 @@ export function TeamPage() {
             <button className="quiet danger" onClick={remove}>Usuń drużynę</button>
           </section>
         </>
+      )}
+      {user?.isAdmin && !isCaptain && (
+        <details className="report">
+          <summary>Administracja: popraw drużynę</summary>
+          <TeamForm key={`${team.name}/${team.tag}`} team={team} asAdmin onSaved={setTeam} />
+          {team.logoUrl && <button className="quiet danger" onClick={removeLogo}>Usuń logo</button>}
+        </details>
+      )}
+      {!isMember && !user?.isAdmin && (
+        <ReportForm key={team.id} path={path} label="Zgłoś drużynę administratorowi strony" hint="Co jest nie tak? Np. obraźliwa nazwa lub logo albo oszust w składzie: napisz, kto." />
       )}
       {isMember && !isCaptain && (
         <button className="quiet danger" onClick={() => ask(`Opuścić drużynę ${team.name}?`, 'DELETE', `/members/${user!.id}`)}>

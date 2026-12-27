@@ -50,7 +50,11 @@ export function App() {
           <NavLink to="/" end>Turnieje</NavLink>
           <NavLink to="/archiwum">Archiwum</NavLink>
           {session.user?.isOrganizer && <NavLink to="/nowy-turniej">Nowy turniej</NavLink>}
-          {session.user?.isAdmin && <NavLink to="/administracja">Administracja</NavLink>}
+          {session.user?.isAdmin && (
+            <NavLink to="/administracja">
+              Administracja{session.user.toModerate > 0 && <span className="count" aria-label={`, do sprawdzenia: ${session.user.toModerate}`}>{session.user.toModerate}</span>}
+            </NavLink>
+          )}
         </nav>
         <ThemeToggle />
         {session.user && (
