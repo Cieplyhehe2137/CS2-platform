@@ -70,6 +70,7 @@ export async function deleteAccount(db: Db, userId: number): Promise<void> {
     await run(tx, 'DELETE FROM tournament_judges WHERE user_id = ?', [userId]);
     await run(tx, 'DELETE FROM content_reports WHERE reporter_id = ?', [userId]);
     await run(tx, 'DELETE FROM organizer_requests WHERE user_id = ?', [userId]);
+    await run(tx, 'DELETE FROM notifications WHERE user_id = ?', [userId]);
     await run(tx, 'DELETE FROM tournament_co_organizers WHERE user_id = ?', [userId]);
     // Obowiązujący ban zostaje celowo, bo inaczej wystarczyłoby założyć konto od nowa.
     await run(tx, 'DELETE FROM sessions WHERE user_id = ?', [userId]);

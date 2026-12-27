@@ -18,6 +18,7 @@ import type { GameMap } from './game-score.ts';
 import { fromJson, rows, run } from './db.ts';
 import type { Queryable } from './db.ts';
 import { HttpError } from './http.ts';
+import { reportChanges } from './notify.ts';
 import { isShown, loadStatsRows } from './player-stats.ts';
 
 /** W stanie silnika drużyna to id zgłoszenia zapisane jako tekst. */
@@ -246,6 +247,16 @@ export async function saveState(
   // Korekta po końcu nie zmienia daty; kasuje ją dopiero powrót do gry.
   await run(tx, `UPDATE tournaments SET status = ?, finished_at = ${finished ? 'IFNULL(finished_at, UTC_TIMESTAMP())' : 'NULL'}
     WHERE id = ?`, [finished ? 'finished' : 'running', tournamentId]);
+
+  const wasFinished = stages.every((stage) => stage.state !== null && isFinished(stage.state));
+  const winner = finished && !wasFinished ? winnerOf(next.at(-1)) : undefined;
+  await reportChanges(tx, tournamentId, next.map((stage, index) => {
+    const before = stages[index]!.state;
+    return {
+      id: stage.id, position: stage.position, isGroups: stage.config.format === 'groups',
+      before: before && matchesOf(before), after: stage.state && matchesOf(stage.state),
+    };
+  }), winner == null ? winner : String(winner));
 }
 
 /** Zwycięzca turnieju z jego ostatniej fazy; null, gdy nie ma jednego. */

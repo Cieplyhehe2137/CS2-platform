@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import type { Request } from 'express';
+import type { PoolConnection } from 'mysql2/promise';
 import type { TournamentInvite } from '../shared/api.ts';
 import { MAX_INVITES } from '../shared/tournament.ts';
 import { rows, run } from './db.ts';
 import type { Db } from './db.ts';
 import { HttpError, idParam, textField } from './http.ts';
+import { notify } from './notify.ts';
 import { admitTeam } from './registrations.ts';
 import { invalid, slugParam, tournamentAccess } from './tournament-access.ts';
 import type { TournamentRow } from './tournament-access.ts';
@@ -30,6 +32,9 @@ function assertPublished({ status }: TournamentRow) {
   if (status !== 'published') throw new HttpError(409, 'NOT_PUBLISHED', 'Najpierw opublikuj turniej.');
 }
 
+const registrationOf = async (tx: PoolConnection, tournamentId: number, teamId: number) => (await rows<{ id: number }>(tx,
+  'SELECT id FROM registrations WHERE tournament_id = ? AND team_id = ?', [tournamentId, teamId]))[0]!.id;
+
 /** Drużyny dodane przez organizatora i jednorazowe linki z zaproszeniem. */
 export function invitesRouter(db: Db): Router {
   const router = Router();
@@ -37,9 +42,9 @@ export function invitesRouter(db: Db): Router {
 
   router.post('/tournaments/:slug/teams', async (req, res) => {
     const teamId = teamIdField(req);
-    res.status(201).json(await edit(req, 'organizer', async (tx, tournament) => {
+    res.status(201).json(await edit(req, 'organizer', async (tx, tournament, user) => {
       assertPublished(tournament);
-      await admitTeam(tx, tournament, teamId);
+      await admitTeam(tx, tournament, teamId, user);
     }));
   });
 
@@ -88,7 +93,8 @@ export function invitesRouter(db: Db): Router {
       // Usunięcie na początku: przy błędzie transakcja i tak przywróci zaproszenie.
       const { affectedRows } = await run(tx, 'DELETE FROM tournament_invites WHERE tournament_id = ? AND token = ?', [tournament.id, token]);
       if (affectedRows === 0) throw outdated();
-      await admitTeam(tx, tournament, teamId);
+      await admitTeam(tx, tournament, teamId, user);
+      await notify(tx, tournament.id, 'signup', 'staff', { team: await registrationOf(tx, tournament.id, teamId), except: user.id });
     }));
   });
 

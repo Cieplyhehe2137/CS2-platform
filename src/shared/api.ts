@@ -84,6 +84,8 @@ export interface Me {
   ban: Ban | null;
   /** Sprawy czekające na administratora; dla innych zawsze 0. */
   toModerate: number;
+  /** Nieprzeczytane powiadomienia. */
+  unread: number;
   teams: MyTeam[];
 }
 
@@ -122,6 +124,26 @@ export interface TournamentInvite {
   organizer: string;
   startsAt: string;
   full: boolean;
+}
+
+export type NoticeKind =
+  // Do organizatorów i sędziów.
+  | 'signup' | 'dispute' | 'call'
+  // Do kapitana.
+  | 'accepted' | 'rejected' | 'check_in' | 'proposal' | 'report' | 'report_reminder'
+  // Do całego składu.
+  | 'start' | 'advance' | 'opponent' | 'date' | 'date_off' | 'soon' | 'announcement';
+
+export interface Notice {
+  id: number;
+  kind: NoticeKind;
+  tournament: { slug: string; name: string };
+  /** Nazwy drużyn, których dotyczy; brak, gdy nie dotyczy żadnej albo jej zgłoszenia już nie ma. */
+  teams: string[];
+  /** Termin, o którym mowa. */
+  at: string | null;
+  createdAt: string;
+  read: boolean;
 }
 
 export interface ApiError {

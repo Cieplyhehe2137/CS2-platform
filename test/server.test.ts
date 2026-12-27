@@ -12,11 +12,12 @@ import type { Config } from '../src/server/config.ts';
 import { createDb, migrate, rows, run, transaction } from '../src/server/db.ts';
 import type { Db } from '../src/server/db.ts';
 import { tournamentPage, withPreview } from '../src/server/page.ts';
+import { runTurn } from '../src/server/reminders.ts';
 import { withRcon } from '../src/server/rcon.ts';
 import { execFileSync } from 'node:child_process';
 import { fakeCs2 } from './fake-cs2.ts';
 import { ACTIVE_DUTY } from '../src/shared/cs2.ts';
-import type { Moderation, OrganizerRequest, Account, Invite, Person, Session, Team } from '../src/shared/api.ts';
+import type { Moderation, Notice, OrganizerRequest, Account, Invite, Person, Session, Team } from '../src/shared/api.ts';
 import type { Archive, Tournament, TournamentSettings, TournamentSummary } from '../src/shared/tournament.ts';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -37,8 +38,16 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
   let base = '';
   let steamSays = 'is_valid:true';
   let steamCalls: string[] = [];
+  let discordSays = 204;
+  let discordSent: { url: string; content: string }[] = [];
 
   const fakeSteam = (async (input: string, init?: RequestInit) => {
+    if (input.includes('/api/webhooks/')) {
+      const body = JSON.parse(String(init!.body));
+      assert.deepEqual([body.allowed_mentions, init!.redirect], [{ parse: [] }, 'error']);
+      discordSent.push({ url: input, content: body.content });
+      return new Response(null, { status: discordSays });
+    }
     steamCalls.push(`${input} ${init?.body ?? ''}`);
     return input.includes('GetPlayerSummaries')
       ? Response.json({ response: { players: [{ personaname: 'Żółw', avatarfull: 'https://a/b.jpg' }] } })
@@ -66,7 +75,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 13);
+    assert.equal((await migrate(url!)).length, 14);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -78,6 +87,8 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
   beforeEach(async () => {
     steamSays = 'is_valid:true';
     steamCalls = [];
+    discordSays = 204;
+    discordSent = [];
     for (const table of ['tournaments', 'teams', 'sessions', 'users', 'bans', 'moderation_log']) await run(db, `DELETE FROM ${table}`);
   });
 
@@ -2144,6 +2155,191 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.deepEqual([shown.name, shown.tag, shown.logoUrl], ['Ładna', 'LAD', null]);
     assert.deepEqual((await casesOf(admin.cookie)).log.map(({ action, subject }) => [action, subject]),
       [['team_logo', 'Ładna'], ['team_rename', 'Brzydka (TAG) → Ładna (LAD)']]);
+  });
+
+  const WEBHOOK = `https://discord.com/api/webhooks/123456789012345678/${'aB-_'.repeat(17)}`;
+  const noticesOf = async (cookie: string) => (await call<Notice[]>(cookie, 'GET', '/notifications')).body;
+  const kindsOf = async (cookie: string) => (await noticesOf(cookie)).filter(({ read }) => !read).map(({ kind }) => kind);
+  const readAll = async (cookie: string) => call(cookie, 'PUT', '/notifications/read', { upTo: 2 ** 40 });
+  const turn = () => runTurn(db, { ...loadConfig({ APP_URL: ORIGIN, DATABASE_URL: url! }) }, fakeSteam);
+
+  test('powiadomienia: zgłoszenie, decyzja, nowy rywal i licznik', async () => {
+    const { owner, path } = await published(bracket(4));
+    const teams = [];
+    for (const name of ['Alfa', 'Beta', 'Gama', 'Delta', 'Rezerwa']) teams.push(await squad(name));
+    const ids: number[] = [];
+    for (const team of teams) ids.push(idOf((await register(path, team)).body, team));
+    assert.equal(await code(call('', 'GET', '/notifications')), '401 NOT_LOGGED_IN');
+    assert.deepEqual((await noticesOf(owner.cookie)).map(({ kind, teams: names }) => [kind, ...names]),
+      ['Rezerwa', 'Delta', 'Gama', 'Beta', 'Alfa'].map((name) => ['signup', name]));
+    for (const id of ids.slice(0, 4)) await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
+    assert.deepEqual(await kindsOf(teams[0]!.cookie), ['accepted']);
+    const player = await user('Alfa-2');
+    assert.deepEqual(await kindsOf(player.cookie), []);
+
+    assert.equal((await call(owner.cookie, 'POST', `${path}/start`)).status, 200);
+    assert.deepEqual(await kindsOf(teams[4]!.cookie), ['rejected']);
+    const [first] = await noticesOf(player.cookie);
+    assert.deepEqual([first!.kind, first!.teams.length, first!.teams.includes('Alfa')], ['opponent', 2, true]);
+    const unread = async (cookie: string) => (await call<Session>(cookie, 'GET', '/session')).body.user!.unread;
+    assert.equal(await unread(player.cookie), 1);
+    assert.equal(await code(call(player.cookie, 'PUT', '/notifications/read', { upTo: 'x' })), '400 INVALID_INPUT');
+    await call(player.cookie, 'PUT', '/notifications/read', { upTo: first!.id - 1 });
+    assert.equal(await unread(player.cookie), 1);
+    await call(player.cookie, 'PUT', '/notifications/read', { upTo: first!.id });
+    assert.equal(await unread(player.cookie), 0);
+    assert.equal(await unread(teams[0]!.cookie), 2);
+    // Ukryty turniej znika z powiadomień, a konto zabiera swoje ze sobą.
+    await run(db, "UPDATE tournaments SET hidden_reason = 'x'");
+    assert.deepEqual([await unread(teams[0]!.cookie), await noticesOf(teams[0]!.cookie)], [0, []]);
+    await run(db, 'UPDATE tournaments SET hidden_reason = NULL');
+    assert.equal((await removeAccount(player.cookie)).status, 204);
+    assert.equal((await rows(db, 'SELECT id FROM notifications WHERE user_id = ?', [player.id])).length, 0);
+  });
+
+  test('powiadomienia: terminy, wynik do potwierdzenia, spór, wezwanie i ogłoszenie', async () => {
+    const { owner, act, own, captains, squads } = await running(4, { ...bracket(4), captainDates: true });
+    const { a, b } = await captains('r1m1');
+    const at = '/stages/1/matches/r1m1';
+    const clear = async () => { for (const cookie of [a, b, owner.cookie]) await readAll(cookie); };
+    await clear();
+    const date = inDays(2);
+    await act(a, 'PUT', `${at}/proposal`, { scheduledAt: date });
+    assert.deepEqual([await kindsOf(a), await kindsOf(b)], [[], ['proposal']]);
+    await act(b, 'POST', `${at}/proposal/accept`, { scheduledAt: date });
+    assert.deepEqual([await kindsOf(a), await kindsOf(b)], [['date'], ['proposal']]);
+    // Nowszy termin zastępuje nieprzeczytany, a ten sam nie wysyła nic.
+    const later = inDays(3);
+    for (let i = 0; i < 2; i++) assert.equal((await own('PUT', `${at}/schedule`, { scheduledAt: later })).status, 200);
+    const [latest] = await noticesOf(a);
+    assert.deepEqual([await kindsOf(a), Math.abs(Date.parse(latest!.at!) - Date.parse(later)) < 1000], [['date'], true]);
+    await clear();
+    await own('PUT', `${at}/schedule`, { scheduledAt: null });
+    assert.deepEqual(await kindsOf(a), ['date_off']);
+    await clear();
+
+    await act(a, 'POST', `${at}/call`, { note: 'Tajna uwaga' });
+    assert.deepEqual([await kindsOf(owner.cookie), await kindsOf(b)], [['call'], []]);
+    assert.ok(!JSON.stringify(await noticesOf(owner.cookie)).includes('Tajna'));
+    await act(a, 'POST', `${at}/reports`, maps('A'));
+    assert.deepEqual([await kindsOf(a), await kindsOf(b)], [[], ['report']]);
+    const report = (await own('GET', '')).body.play[0]!.matches.find(({ key }) => key === 'r1m1')!.report!;
+    await turn();
+    assert.deepEqual(await kindsOf(b), ['report']);
+    await run(db, 'UPDATE result_reports SET created_at = UTC_TIMESTAMP() - INTERVAL 2 HOUR');
+    await turn();
+    await turn();
+    assert.deepEqual(await kindsOf(b), ['report_reminder', 'report']);
+    await act(b, 'POST', `${at}/dispute`, { reportId: report.id, note: 'Nie' });
+    assert.deepEqual(await kindsOf(owner.cookie), ['dispute', 'call']);
+    await clear();
+    await own('POST', '/announcements', { text: 'Przerwa' });
+    await own('POST', '/announcements', { text: 'Koniec przerwy' });
+    assert.deepEqual([await kindsOf([...squads.values()][3]!.cookie).then((kinds) => kinds.slice(0, 2)), await kindsOf(owner.cookie)],
+      [['announcement', 'announcement'], []]);
+  });
+
+  test('powiadomienia: awans do następnej fazy i jedno na start grup', async () => {
+    const { own, squads, state } = await running(8, settings({
+      stages: [{ format: 'groups', bestOf: 1, groups: 2, advance: 2 }, { format: 'single_elimination', bestOf: 1, finalBestOf: 1, thirdPlace: false }],
+    }));
+    const cookies = [...squads.values()].map(({ cookie }) => cookie);
+    for (const cookie of cookies) assert.deepEqual(await kindsOf(cookie), ['start', 'accepted']);
+    for (const cookie of cookies) await readAll(cookie);
+    for (const { key } of (await state()).play[0]!.matches) await own('PUT', `/stages/1/matches/${key}/result`, maps('A'));
+    const seeds = (await state()).nextSeeds!;
+    assert.equal((await own('POST', '/next-stage', { registrationIds: seeds })).status, 200);
+    for (const [id, { cookie }] of squads) {
+      assert.deepEqual(await kindsOf(cookie), seeds.includes(id) ? ['opponent', 'advance'] : [], String(id));
+    }
+  });
+
+  test('przypomnienia: mecz i start turnieju za mniej niż godzinę, każde raz', async () => {
+    const { own, captains } = await running(4, bracket(4));
+    const { a } = await captains('r1m1');
+    const in30 = () => new Date(Date.now() + 30 * 60_000).toISOString();
+    const at = '/stages/1/matches/r1m1/schedule';
+    await own('PUT', at, { scheduledAt: inDays(1) });
+    await readAll(a);
+    await turn();
+    assert.deepEqual(await kindsOf(a), []);
+    await own('PUT', at, { scheduledAt: in30() });
+    // Finał nie ma jeszcze pary, więc nie ma komu przypominać.
+    await own('PUT', '/stages/1/matches/r2m1/schedule', { scheduledAt: in30() });
+    await Promise.all([turn(), turn(), turn()]);
+    await turn();
+    assert.deepEqual(await kindsOf(a), ['soon', 'date']);
+    await readAll(a);
+    await turn();
+    assert.deepEqual(await kindsOf(a), []);
+
+    const { path, owner } = await published({ ...bracket(4), name: 'Drugi' });
+    const [here, away] = [await squad('Obecni'), await squad('Nieobecni')];
+    for (const team of [here, away]) {
+      const id = idOf((await register(path, team)).body, team);
+      await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
+      if (team === here) await call(owner.cookie, 'PUT', `${path}/registrations/${id}/check-in`, { checkedIn: true });
+      await readAll(team.cookie);
+    }
+    await run(db, "UPDATE tournaments SET starts_at = UTC_TIMESTAMP() + INTERVAL 30 MINUTE WHERE status = 'published'");
+    await turn();
+    await turn();
+    assert.deepEqual([await kindsOf(here.cookie), await kindsOf(away.cookie)], [[], ['check_in']]);
+    await run(db, 'UPDATE notifications SET created_at = UTC_TIMESTAMP() - INTERVAL 31 DAY');
+    await turn();
+    assert.deepEqual(await noticesOf(away.cookie), []);
+  });
+
+  test('Discord: łączy organizator, adres jest tajny, a wiadomości idą zbiorczo', async () => {
+    const { owner, own, act, captains, path } = await running(4, bracket(4));
+    const { a } = await captains('r1m1');
+    const link = (address: string, cookie = owner.cookie) => act(cookie, 'PUT', '/discord', { url: address });
+    for (const bad of ['x', 'http://127.0.0.1/api/webhooks/1', WEBHOOK.replace('discord.com', 'discord.com.evil.pl'),
+      WEBHOOK.replace('https://', 'https://x@evil.pl/'), `${WEBHOOK}/../../x`]) {
+      assert.equal(await code(link(bad)), '400 INVALID_INPUT', bad);
+    }
+    assert.equal(await code(link(WEBHOOK, a)), '403 NOT_MANAGER');
+    assert.equal(discordSent.length, 0);
+    discordSays = 404;
+    assert.equal(await code(link(WEBHOOK)), '409 DISCORD_FAILED');
+    discordSays = 204;
+    const linked = await link(WEBHOOK);
+    assert.equal(linked.body.discord, true);
+    assert.ok(!JSON.stringify(linked.body).includes('webhooks'));
+    assert.equal((await act(a, 'GET', '')).body.discord, false);
+    discordSent = [];
+
+    await run(db, "UPDATE teams SET name = '@everyone **[x](y)' WHERE name = 'Team1'");
+    for (const key of ['r1m1', 'r1m2']) await own('PUT', `/stages/1/matches/${key}/result`, maps('A'));
+    await own('POST', '/announcements', { text: 'Gramy dalej' });
+    discordSays = 500;
+    await turn();
+    discordSays = 204;
+    await turn();
+    await turn();
+    assert.equal(discordSent.length, 2);
+    const { content } = discordSent[1]!;
+    assert.equal(content, discordSent[0]!.content);
+    assert.ok(content.includes(`${ORIGIN}${path.replace('/tournaments/', '/turnieje/')}`));
+    assert.equal(content.match(/Wynik: /g)!.length, 2);
+    assert.match(content, /Nowa para: /);
+    assert.match(content, /Ogłoszenie:\*\* Gramy dalej/);
+    assert.ok(content.includes('\\@everyone \\*\\*\\[x\\]\\(y\\)'), content);
+    await own('PUT', '/stages/1/matches/r2m1/result', maps('A'));
+    await turn();
+    assert.match(discordSent[2]!.content, /Koniec turnieju\.\*\* Wygrywa/);
+
+    // Usunięty webhook odłącza się sam, a ukryty turniej milczy.
+    await run(db, "UPDATE tournaments SET hidden_reason = 'x'");
+    await own('POST', '/announcements', { text: 'Ukryte' });
+    await turn();
+    assert.equal(discordSent.length, 3);
+    await run(db, 'UPDATE tournaments SET hidden_reason = NULL');
+    await own('POST', '/announcements', { text: 'Jeszcze coś' });
+    discordSays = 404;
+    await turn();
+    assert.equal((await own('GET', '')).body.discord, false);
+    assert.equal((await rows(db, 'SELECT id FROM discord_outbox')).length, 0);
   });
 
   test('ban: zbanowany nie zmienia niczego, co widzą inni', async () => {

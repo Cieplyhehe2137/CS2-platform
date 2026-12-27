@@ -40,6 +40,16 @@ Lokalna MariaDB działa na porcie 3308:
 C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariadbd.exe --defaults-file=C:/Users/lukas/source/mysql-dev/mariadb-10.11/my.ini --console
 ```
 
+## Powiadomienia
+
+- Zdarzenia zapisują się w `notifications` razem ze zmianą, która je wywołała (`notify.ts`). Na stronie są
+  pod dzwonkiem.
+- Organizator podłącza w panelu kanał Discorda adresem webhooka. Wiadomości czekają w `discord_outbox`,
+  a jedna wysyłka łączy wiele linii. Usunięty webhook odłącza się sam.
+- Przypomnienia (mecz lub start za mniej niż godzinę, wynik niepotwierdzony od godziny) i wysyłkę robi co 15 s
+  sam serwer (`reminders.ts`). Jeśli hosting usypia stronę bez ruchu, przypomnienia się spóźnią. Pomaga
+  zaplanowane zadanie, które co kilka minut otwiera `/api/session`.
+
 ## Logowanie i uprawnienia
 
 - Logowanie przez Steam działa bez klucza. `STEAM_API_KEY` dodaje nick i avatar.

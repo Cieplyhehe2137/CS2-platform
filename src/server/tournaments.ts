@@ -12,6 +12,7 @@ import { currentUser, requireUser } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
 import type { Db } from './db.ts';
 import { dateValue, HttpError, textField, titleField } from './http.ts';
+import { notify } from './notify.ts';
 import { accept, copyRoster } from './registrations.ts';
 import { checkInOpen, invalid, notOwner, SELECT_TOURNAMENT, slugParam, summary, tournamentAccess } from './tournament-access.ts';
 import type { TournamentRow } from './tournament-access.ts';
@@ -214,6 +215,7 @@ export function tournamentsRouter(db: Db): Router {
       const { insertId } = await run(tx,
         'INSERT INTO registrations (tournament_id, team_id) VALUES (?, ?)', [tournament.id, teamId]);
       await copyRoster(tx, tournament.id, insertId, teamId);
+      await notify(tx, tournament.id, 'signup', 'staff', { team: insertId, except: user.id });
     }));
   });
 
@@ -243,16 +245,17 @@ export function tournamentsRouter(db: Db): Router {
   router.put('/tournaments/:slug/registrations/:registrationId/status', async (req, res) => {
     const status: unknown = req.body?.status;
     if (status !== 'accepted' && status !== 'rejected') throw invalid('Nieznana decyzja.');
-    res.json(await edit(req, 'organizer', async (tx, tournament) => {
+    res.json(await edit(req, 'organizer', async (tx, tournament, user) => {
       const registration = await findRegistration(tx, req, tournament.id);
       if (registration.status === status) return;
       if (status === 'rejected') {
         // Zwalnia graczy, żeby mogli wystąpić w innej drużynie.
         await run(tx, 'DELETE FROM registration_players WHERE registration_id = ?', [registration.id]);
         await run(tx, "UPDATE registrations SET status = 'rejected', seed = NULL, checked_in_at = NULL WHERE id = ?", [registration.id]);
+        await notify(tx, tournament.id, 'rejected', { captains: [registration.id] }, { team: registration.id, except: user.id });
         return;
       }
-      await accept(tx, tournament, registration);
+      await accept(tx, tournament, registration, user);
     }));
   });
 

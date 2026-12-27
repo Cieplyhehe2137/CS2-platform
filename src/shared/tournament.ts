@@ -105,6 +105,8 @@ export interface Tournament extends TournamentSummary, TournamentDetails {
   /** Powód ukrycia turnieju przez administratora. */
   hiddenReason: string | null;
   streamUrl: string | null;
+  /** Czy wiadomości idą też na Discorda; wie o tym tylko organizator. */
+  discord: boolean;
   /** Organizator albo sędzia. */
   canJudge: boolean;
   judges: Pick<Person, 'id' | 'nick' | 'avatar'>[];

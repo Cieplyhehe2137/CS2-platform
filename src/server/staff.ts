@@ -6,6 +6,7 @@ import { audit } from './audit.ts';
 import { rows, run } from './db.ts';
 import type { Db, Queryable } from './db.ts';
 import { HttpError, idParam, streamField, textField } from './http.ts';
+import { notify, tellDiscord } from './notify.ts';
 import { invalid, tournamentAccess } from './tournament-access.ts';
 
 /** Narzędzia organizatora dostępne przed startem i w trakcie: współorganizatorzy, sędziowie, ogłoszenia, awaryjna zmiana składu. */
@@ -76,12 +77,16 @@ export function staffRouter(db: Db): Router {
   router.post('/tournaments/:slug/announcements', notBanned(db), async (req, res) => {
     const text = textField(req, 'text');
     if (!text || text.length > MAX_ANNOUNCEMENT) throw invalid(`Ogłoszenie może mieć od 1 do ${MAX_ANNOUNCEMENT} znaków.`);
-    res.status(201).json(await edit(req, 'organizer', async (tx, { id }) => {
+    res.status(201).json(await edit(req, 'organizer', async (tx, { id, status }, user) => {
       const existing = await rows(tx, 'SELECT id FROM announcements WHERE tournament_id = ?', [id]);
       if (existing.length >= MAX_ANNOUNCEMENTS) {
         throw new HttpError(409, 'TOO_MANY_ANNOUNCEMENTS', `Turniej może mieć najwyżej ${MAX_ANNOUNCEMENTS} ogłoszeń. Usuń któreś stare.`);
       }
       await run(tx, 'INSERT INTO announcements (tournament_id, body) VALUES (?, ?)', [id, text]);
+      // Szkicu nikt poza organizatorami nie widzi.
+      if (status === 'draft') return;
+      await notify(tx, id, 'announcement', 'everyone', { except: user.id });
+      await tellDiscord(tx, id, `**Ogłoszenie:** ${text}`);
     }, 'any'));
   });
 

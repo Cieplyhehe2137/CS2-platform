@@ -17,6 +17,7 @@ export function OrganizerTools({ tournament, busy, change }: PlayProps) {
       <DetailsForm tournament={tournament} busy={busy} change={change} />
       <Announcements tournament={tournament} busy={busy} change={change} />
       <Stream key={tournament.streamUrl} tournament={tournament} busy={busy} change={change} />
+      <Discord key={String(tournament.discord)} tournament={tournament} busy={busy} change={change} />
       {tournament.isOwner && <CoOrganizers tournament={tournament} busy={busy} change={change} />}
       <Judges tournament={tournament} busy={busy} change={change} />
       {tournament.mapPool && <Servers tournament={tournament} busy={busy} change={change} />}
@@ -64,6 +65,28 @@ function Stream({ tournament, busy, change }: PlayProps) {
         </label>
         <button disabled={busy}>Zapisz link</button>
       </form>
+    </details>
+  );
+}
+
+function Discord({ tournament, busy, change }: PlayProps) {
+  const [url, setUrl] = useState('');
+  return (
+    <details>
+      <summary>Discord ({tournament.discord ? 'połączony' : 'brak'})</summary>
+      <p className="muted">Na wybrany kanał trafią nowe pary, terminy, wyniki, ogłoszenia i przypomnienia o meczach.</p>
+      {tournament.discord ? (
+        <button className="quiet danger" disabled={busy}
+          onClick={() => window.confirm('Odłączyć kanał Discorda?') && change('PUT', '/discord', { url: '' })}>Odłącz kanał</button>
+      ) : (
+        <form className="card" onSubmit={(e) => { e.preventDefault(); void change('PUT', '/discord', { url }); }}>
+          <label>Adres webhooka. Na Discordzie: ustawienia kanału, Integracje, Webhooki, Nowy webhook, Kopiuj adres URL.
+            <input type="url" value={url} onChange={(e) => setUrl(e.target.value.trim())} placeholder="https://discord.com/api/webhooks/…" maxLength={250} autoComplete="off" required />
+          </label>
+          <p className="muted small">Kto zna ten adres, może pisać na kanale, więc nikomu go nie pokazujemy, nawet Tobie.</p>
+          <button disabled={busy}>Połącz i wyślij próbną wiadomość</button>
+        </form>
+      )}
     </details>
   );
 }
