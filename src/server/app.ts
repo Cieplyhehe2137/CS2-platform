@@ -10,6 +10,7 @@ import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { gameEventsRouter, gameServerRouter } from './game-server.ts';
 import { HttpError } from './http.ts';
+import { invitesRouter } from './invites.ts';
 import { tournamentPage } from './page.ts';
 import { playRouter } from './play.ts';
 import { staffRouter } from './staff.ts';
@@ -56,6 +57,7 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
   app.use('/api/auth', authRouter(db, config, fetchFn));
   app.use('/api', teamsRouter(db));
   app.use('/api', tournamentsRouter(db));
+  app.use('/api', invitesRouter(db));
   app.use('/api', playRouter(db));
   app.use('/api', gameServerRouter(db, config));
   app.use('/api', statsRouter(db));
@@ -67,7 +69,7 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
 
   if (existsSync(WEB)) {
     app.use(express.static(WEB));
-    app.get('/turnieje/:slug{/:tab}', tournamentPage(db, `${WEB}index.html`, config.origin));
+    app.get(['/turnieje/:slug{/:tab}', '/zaproszenie/:slug/:token'], tournamentPage(db, `${WEB}index.html`, config.origin));
     app.get('/{*path}', (_req, res) => res.sendFile('index.html', { root: WEB }));
   }
 

@@ -3,17 +3,15 @@ import { Router } from 'express';
 import type { Request } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
 import type { BestOf } from '../engine/index.ts';
-import { MAX_PLAYERS } from '../shared/api.ts';
-import type { MemberRole } from '../shared/api.ts';
 import { MAPS } from '../shared/cs2.ts';
 import { allowsTeamCount, isBracketConfig, MAX_STAGES } from '../shared/tournament.ts';
 import type { StageConfig } from '../shared/tournament.ts';
 import { POOL_SIZE } from '../shared/veto.ts';
-import { assertNotBanned } from './admin.ts';
 import { currentUser, requireUser } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
 import type { Db } from './db.ts';
 import { dateValue, HttpError, textField, titleField } from './http.ts';
+import { accept, copyRoster } from './registrations.ts';
 import { checkInOpen, invalid, SELECT_TOURNAMENT, slugParam, summary, tournamentAccess } from './tournament-access.ts';
 import type { TournamentRow } from './tournament-access.ts';
 
@@ -89,7 +87,9 @@ function settings(req: Request) {
   const startsAt = dateValue(req.body.startsAt);
   if (registrationEndsAt > startsAt) throw invalid('Zapisy muszą się skończyć przed startem turnieju.');
   const mapPool = mapPoolField(req.body.mapPool);
-  return { name, rules, stages, maxTeams, registrationEndsAt, startsAt, mapPool: mapPool && JSON.stringify(mapPool) };
+  const inviteOnly: unknown = req.body.inviteOnly;
+  if (typeof inviteOnly !== 'boolean') throw invalid('Wybierz, kto może się zgłosić.');
+  return { name, rules, stages, maxTeams, inviteOnly, registrationEndsAt, startsAt, mapPool: mapPool && JSON.stringify(mapPool) };
 }
 
 async function saveStages(tx: PoolConnection, tournamentId: number, stages: StageConfig[]) {
@@ -97,30 +97,6 @@ async function saveStages(tx: PoolConnection, tournamentId: number, stages: Stag
   for (const [index, { format, ...config }] of stages.entries()) {
     await run(tx, 'INSERT INTO stages (tournament_id, position, format, config) VALUES (?, ?, ?, ?)',
       [tournamentId, index + 1, format, JSON.stringify(config)]);
-  }
-}
-
-/** Kopiuje obecny skład drużyny do zgłoszenia. Wymaga blokady turnieju. */
-async function copyRoster(tx: PoolConnection, tournamentId: number, registrationId: number, teamId: number) {
-  const members = await rows<{ userId: number; nick: string; role: MemberRole; otherTeam: string | null }>(tx, `
-    SELECT m.user_id AS userId, u.nick, m.role,
-      (SELECT t.name FROM registration_players p
-       JOIN registrations r ON r.id = p.registration_id JOIN teams t ON t.id = r.team_id
-       WHERE p.tournament_id = ? AND p.user_id = m.user_id AND p.registration_id <> ?) AS otherTeam
-    FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = ?`,
-  [tournamentId, registrationId, teamId]);
-  if (members.filter((member) => member.role === 'player').length < MAX_PLAYERS) {
-    throw new HttpError(409, 'TEAM_INCOMPLETE', `Do zgłoszenia potrzeba ${MAX_PLAYERS} graczy w składzie, nie licząc rezerwowych.`);
-  }
-  const taken = members.find((member) => member.otherTeam !== null);
-  if (taken) {
-    throw new HttpError(409, 'PLAYER_TAKEN', `${taken.nick} gra już w tym turnieju w drużynie ${taken.otherTeam}.`);
-  }
-  await assertNotBanned(tx, members.map((member) => member.userId));
-  await run(tx, 'DELETE FROM registration_players WHERE registration_id = ?', [registrationId]);
-  for (const { userId, role } of members) {
-    await run(tx, `INSERT INTO registration_players (registration_id, tournament_id, user_id, role)
-      VALUES (?, ?, ?, ?)`, [registrationId, tournamentId, userId, role]);
   }
 }
 
@@ -144,9 +120,9 @@ export function tournamentsRouter(db: Db): Router {
     const values = settings(req);
     const create = (slug: string) => transaction(db, async (tx) => {
       const { insertId } = await run(tx, `
-        INSERT INTO tournaments (owner_id, slug, name, rules, max_teams, registration_ends_at, starts_at, map_pool)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [user.id, slug, values.name, values.rules, values.maxTeams, values.registrationEndsAt, values.startsAt, values.mapPool]);
+        INSERT INTO tournaments (owner_id, slug, name, rules, max_teams, invite_only, registration_ends_at, starts_at, map_pool)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [user.id, slug, values.name, values.rules, values.maxTeams, values.inviteOnly, values.registrationEndsAt, values.startsAt, values.mapPool]);
       await saveStages(tx, insertId, values.stages);
       return slug;
     });
@@ -168,9 +144,9 @@ export function tournamentsRouter(db: Db): Router {
       if (values.maxTeams < acceptedTeams) {
         throw new HttpError(409, 'TOO_MANY_ACCEPTED', `Przyjęto już ${acceptedTeams} drużyn, więc limit nie może być niższy.`);
       }
-      await run(tx, `UPDATE tournaments SET name = ?, rules = ?, max_teams = ?,
+      await run(tx, `UPDATE tournaments SET name = ?, rules = ?, max_teams = ?, invite_only = ?,
         registration_ends_at = ?, starts_at = ?, map_pool = ? WHERE id = ?`,
-      [values.name, values.rules, values.maxTeams, values.registrationEndsAt, values.startsAt, values.mapPool, id]);
+      [values.name, values.rules, values.maxTeams, values.inviteOnly, values.registrationEndsAt, values.startsAt, values.mapPool, id]);
       // Potwierdzenie dotyczyło starego terminu.
       if (values.startsAt.getTime() !== startsAt.getTime()) {
         await run(tx, 'UPDATE registrations SET checked_in_at = NULL WHERE tournament_id = ?', [id]);
@@ -193,9 +169,9 @@ export function tournamentsRouter(db: Db): Router {
   });
 
   router.post('/tournaments/:slug/publish', async (req, res) => {
-    res.json(await edit(req, 'owner', async (tx, { id, status, registrationEndsAt }) => {
+    res.json(await edit(req, 'owner', async (tx, { id, status, inviteOnly, registrationEndsAt }) => {
       if (status === 'published') return;
-      if (registrationEndsAt.getTime() <= Date.now()) {
+      if (!inviteOnly && registrationEndsAt.getTime() <= Date.now()) {
         throw new HttpError(409, 'DEADLINE_PASSED', 'Termin zapisów już minął. Ustaw późniejszy.');
       }
       await run(tx, "UPDATE tournaments SET status = 'published' WHERE id = ?", [id]);
@@ -218,7 +194,8 @@ export function tournamentsRouter(db: Db): Router {
         : [];
       requireCaptain(team?.captainId, user);
       if (!tournament.registrationOpen) {
-        throw new HttpError(409, 'REGISTRATION_CLOSED', 'Zapisy do tego turnieju są zamknięte.');
+        throw new HttpError(409, 'REGISTRATION_CLOSED', tournament.inviteOnly
+          ? 'Do tego turnieju drużyny zaprasza organizator.' : 'Zapisy do tego turnieju są zamknięte.');
       }
       const existing = await rows(tx,
         'SELECT id FROM registrations WHERE tournament_id = ? AND team_id = ?', [tournament.id, teamId]);
@@ -257,8 +234,8 @@ export function tournamentsRouter(db: Db): Router {
   router.put('/tournaments/:slug/registrations/:registrationId/status', async (req, res) => {
     const status: unknown = req.body?.status;
     if (status !== 'accepted' && status !== 'rejected') throw invalid('Nieznana decyzja.');
-    res.json(await edit(req, 'owner', async (tx, { id, acceptedTeams, maxTeams }) => {
-      const registration = await findRegistration(tx, req, id);
+    res.json(await edit(req, 'owner', async (tx, tournament) => {
+      const registration = await findRegistration(tx, req, tournament.id);
       if (registration.status === status) return;
       if (status === 'rejected') {
         // Zwalnia graczy, żeby mogli wystąpić w innej drużynie.
@@ -266,18 +243,7 @@ export function tournamentsRouter(db: Db): Router {
         await run(tx, "UPDATE registrations SET status = 'rejected', seed = NULL, checked_in_at = NULL WHERE id = ?", [registration.id]);
         return;
       }
-      if (acceptedTeams >= maxTeams) {
-        throw new HttpError(409, 'TOURNAMENT_FULL', `Wszystkie miejsca (${maxTeams}) są zajęte.`);
-      }
-      if (registration.status === 'rejected') await copyRoster(tx, id, registration.id, registration.teamId);
-      const players = await rows<{ userId: number }>(tx,
-        'SELECT user_id AS userId FROM registration_players WHERE registration_id = ?', [registration.id]);
-      await assertNotBanned(tx, players.map((player) => player.userId));
-      // Bez COALESCE w SQL: MariaDB zwraca wtedy tekst i dodawanie skleja cyfry.
-      const [last] = await rows<{ seed: number | null }>(tx,
-        'SELECT MAX(seed) AS seed FROM registrations WHERE tournament_id = ?', [id]);
-      await run(tx, "UPDATE registrations SET status = 'accepted', seed = ? WHERE id = ?",
-        [(last!.seed ?? 0) + 1, registration.id]);
+      await accept(tx, tournament, registration);
     }));
   });
 

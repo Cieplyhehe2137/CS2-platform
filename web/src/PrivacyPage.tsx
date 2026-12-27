@@ -19,7 +19,7 @@ export function PrivacyPage() {
       <ul>
         <li><strong>Ze Steama:</strong> SteamID, nick i adres avatara. Nie dostajemy Twojego hasła ani adresu e-mail.</li>
         <li><strong>Z gry w turniejach:</strong> drużyny, role, składy, zgłoszone wyniki, uwagi w sporach, wezwania sędziego i historię decyzji, w tym wiadomości sędziego na czat gry.</li>
-        <li><strong>Od Ciebie:</strong> nazwę, tag i logo drużyny, a od organizatora także opis turnieju.</li>
+        <li><strong>Od Ciebie:</strong> nazwę, tag i logo drużyny, a od organizatora także opis turnieju i podpisy zaproszeń.</li>
         <li><strong>Od administracji:</strong> role organizatora i sędziego oraz bany: SteamID, powód i termin końca. Ban może też objąć osobę, która nie ma tu konta.</li>
         <li><strong>Technicznie:</strong> datę założenia konta i skrót identyfikatora sesji. Wybór jasnego lub ciemnego motywu zostaje tylko w Twojej przeglądarce. Serwer hostingu może też zapisywać adresy IP w swoich logach.</li>
       </ul>

@@ -209,6 +209,8 @@ p.notice { display: block; margin-bottom: 24px; }
 .notice details { color: var(--muted); }
 .notice details > div { margin-top: 10px; }
 .search { margin-top: 16px; }
+.invite input { flex: 1 1 180px; min-width: 0; margin: 0; }
+.invite .nick { flex: 0 1 160px; }
 .search .row { margin-top: 6px; max-width: 480px; }
 .search label input { margin: 0; flex: 1; min-width: 0; }
 .search .list { margin-top: 10px; }

@@ -31,14 +31,29 @@ export async function assertNotBanned(db: Queryable, userIds: readonly number[])
   }
 }
 
+/** Konta i drużyny przeszukuje tylko ktoś, kto prowadzi turnieje. */
+export async function requireOrganizer(db: Db, req: Request): Promise<void> {
+  const user = await requireUser(db, req);
+  if (user.isOrganizer || user.isAdmin) return;
+  const [owned] = await rows(db, 'SELECT id FROM tournaments WHERE owner_id = ? LIMIT 1', [user.id]);
+  if (!owned) throw new HttpError(403, 'NOT_ORGANIZER', 'Szukać mogą tylko organizatorzy.');
+}
+
+export function queryParam(req: Request, max: number): string {
+  const query = typeof req.query.q === 'string' ? req.query.q.normalize('NFC').trim() : '';
+  if (query.length < 2 || query.length > max) throw new HttpError(400, 'INVALID_INPUT', 'Wpisz co najmniej 2 znaki.');
+  return query;
+}
+
+export const containing = (query: string) => `%${query.replace(/[\\%_]/g, '\\$&')}%`;
+
 /** Szuka po kawałku nicku, SteamID64 albo wklejonym adresie profilu z numerem. */
 function search(req: Request): { where: string; params: string[] } {
-  const query = typeof req.query.q === 'string' ? req.query.q.normalize('NFC').trim() : '';
-  if (query.length < 2 || query.length > 200) throw new HttpError(400, 'INVALID_INPUT', 'Wpisz co najmniej 2 znaki.');
+  const query = queryParam(req, 200);
   const steamId = /(?<!\d)\d{17}(?!\d)/.exec(query)?.[0];
   if (steamId) return { where: 'u.steam_id = ?', params: [steamId] };
   // Usunięte konta mają zastępczy identyfikator na literę.
-  return { where: "u.nick LIKE ? AND u.steam_id NOT LIKE 'x%'", params: [`%${query.replace(/[\\%_]/g, '\\$&')}%`] };
+  return { where: "u.nick LIKE ? AND u.steam_id NOT LIKE 'x%'", params: [containing(query)] };
 }
 
 export function adminRouter(db: Db): Router {
@@ -52,12 +67,7 @@ export function adminRouter(db: Db): Router {
 
   // Organizator wybiera z tej listy sędziów i zmienników.
   router.get('/people', async (req, res) => {
-    const user = await requireUser(db, req);
-    const owned = user.isOrganizer || user.isAdmin
-      ? [] : await rows(db, 'SELECT id FROM tournaments WHERE owner_id = ? LIMIT 1', [user.id]);
-    if (!user.isOrganizer && !user.isAdmin && owned.length === 0) {
-      throw new HttpError(403, 'NOT_ORGANIZER', 'Graczy mogą szukać tylko organizatorzy.');
-    }
+    await requireOrganizer(db, req);
     const { where, params } = search(req);
     res.json(await rows<Person>(db, `
       SELECT u.id, u.nick, u.avatar, u.steam_id AS steamId FROM users u

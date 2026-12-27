@@ -66,7 +66,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 8);
+    assert.equal((await migrate(url!)).length, 9);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -321,6 +321,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     name: 'Zimowy Puchar Łodzi',
     rules: 'Bez cheatów.',
     maxTeams: 8,
+    inviteOnly: false,
     registrationEndsAt: inDays(1),
     startsAt: inDays(2),
     stages: [
@@ -510,6 +511,89 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await call(owner.cookie, 'POST', `${path}/close-registration`);
     assert.equal(await code(register(path, await squad('Spoznieni'))), '409 REGISTRATION_CLOSED');
     assert.equal((await call<Tournament>(owner.cookie, 'PUT', path, bracket(8))).body.registrationOpen, true);
+  });
+
+  test('zaproszenia: link działa raz, omija koniec zapisów i przyjmuje od razu', async () => {
+    const { owner, path } = await published({ ...bracket(4), inviteOnly: true });
+    const [a, b, small] = [await squad('Alfa'), await squad('Beta'), await squad('Mali', 4)];
+    const own = (method: string, suffix: string, data?: object) =>
+      call<Tournament & { error: { code: string } }>(owner.cookie, method, path + suffix, data);
+    assert.equal((await own('GET', '')).body.registrationOpen, false);
+    assert.equal(await code(register(path, a)), '409 REGISTRATION_CLOSED');
+    assert.equal(await code(call(a.cookie, 'POST', `${path}/invites`, { note: '' })), '403 NOT_OWNER');
+    assert.equal(await code(own('POST', '/invites', { note: 'x'.repeat(61) })), '400 INVALID_INPUT');
+
+    await own('POST', '/invites', { note: 'Dla Alfy' });
+    const { invites } = (await own('POST', '/invites', { note: '' })).body;
+    assert.deepEqual(invites.map(({ note }) => note), ['Dla Alfy', '']);
+    for (const cookie of ['', a.cookie]) assert.deepEqual((await call<Tournament>(cookie, 'GET', path)).body.invites, []);
+    const link = `${path}/invites/${invites[0]!.token}`;
+    const seen = await call<Record<string, unknown>>('', 'GET', link);
+    assert.deepEqual([seen.status, seen.body.name, seen.body.organizer, seen.body.full], [200, settings().name, 'organizator', false]);
+    assert.equal(await code(call('', 'GET', `${path}/invites/${'x'.repeat(22)}`)), '404 INVITE_NOT_FOUND');
+
+    const accept = (team: Squad, teamId = team.teamId, target = link) =>
+      call<Tournament & { error: { code: string } }>(team.cookie, 'POST', `${target}/accept`, { teamId });
+    assert.equal(await code(call('', 'POST', `${link}/accept`, { teamId: a.teamId })), '401 NOT_LOGGED_IN');
+    assert.equal(await code(accept(b, a.teamId)), '403 NOT_CAPTAIN');
+    // Nieudana próba nie zużywa zaproszenia.
+    assert.equal(await code(accept(small)), '409 TEAM_INCOMPLETE');
+    const results = await Promise.all([accept(a), accept(b)]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [201, 404]);
+    const state = (await own('GET', '')).body;
+    assert.deepEqual([state.acceptedTeams, state.registrations[0]!.players.length, state.invites.length], [1, 5, 1]);
+    assert.equal(await code(call('', 'GET', link)), '404 INVITE_NOT_FOUND');
+
+    // Usunięte zaproszenie i zaproszenie z innego turnieju nie działają.
+    const second = invites[1]!;
+    const other = await call<Tournament>(owner.cookie, 'POST', '/tournaments', bracket(4));
+    await call(owner.cookie, 'POST', `/tournaments/${other.body.slug}/publish`);
+    assert.equal(await code(accept(b, b.teamId, `/tournaments/${other.body.slug}/invites/${second.token}`)), '404 INVITE_NOT_FOUND');
+    assert.equal((await own('DELETE', `/invites/${second.id}`)).body.invites.length, 0);
+    assert.equal(await code(accept(b, b.teamId, `${path}/invites/${second.token}`)), '404 INVITE_NOT_FOUND');
+  });
+
+  test('organizator dodaje drużynę: szukanie, limit, odrzucone i oczekujące', async () => {
+    const { owner, path } = await published(bracket(4));
+    const teams: Squad[] = [];
+    for (const name of ['Wilki 100%', 'Wilki B', 'Rysie', 'Sowy', 'Kruki']) teams.push(await squad(name));
+    const small = await squad('Wilczki', 3);
+    const find = (cookie: string, q: string) => call<{ name: string; captain: string; players: number }[] & { error: { code: string } }>(cookie, 'GET', `/teams?q=${encodeURIComponent(q)}`);
+    assert.equal(await code(find(teams[0]!.cookie, 'wilki')), '403 NOT_ORGANIZER');
+    assert.equal(await code(find(owner.cookie, 'w')), '400 INVALID_INPUT');
+    assert.deepEqual((await find(owner.cookie, 'wilk')).body.map(({ name }) => name), ['Wilki B', 'Wilki 100%']);
+    assert.deepEqual((await find(owner.cookie, '0%')).body, [{ ...(await find(owner.cookie, '0%')).body[0]!, name: 'Wilki 100%', captain: 'Wilki 100%-kapitan', players: 5 }]);
+    assert.equal((await find(owner.cookie, 'tag')).body.length, 6);
+
+    const add = (teamId: unknown, cookie = owner.cookie) =>
+      call<Tournament & { error: { code: string } }>(cookie, 'POST', `${path}/teams`, { teamId });
+    assert.equal(await code(add(teams[0]!.teamId, teams[0]!.cookie)), '403 NOT_OWNER');
+    assert.equal(await code(add('1')), '400 INVALID_INPUT');
+    assert.equal(await code(add(999_999)), '404 NOT_FOUND');
+    assert.equal(await code(add(small.teamId)), '409 TEAM_INCOMPLETE');
+    assert.equal((await call<Tournament>(owner.cookie, 'GET', path)).body.registrations.length, 0);
+
+    // Czekająca i odrzucona drużyna przechodzą do przyjętych bez drugiego zgłoszenia.
+    await register(path, teams[0]!);
+    const rejected = idOf((await register(path, teams[1]!)).body, teams[1]!);
+    await call(owner.cookie, 'PUT', `${path}/registrations/${rejected}/status`, { status: 'rejected' });
+    await call(owner.cookie, 'POST', `${path}/close-registration`);
+    for (const team of teams.slice(0, 4)) assert.equal((await add(team.teamId)).status, 201);
+    assert.equal(await code(add(teams[0]!.teamId)), '409 ALREADY_REGISTERED');
+    assert.equal(await code(add(teams[4]!.teamId)), '409 TOURNAMENT_FULL');
+    const state = (await call<Tournament>('', 'GET', path)).body;
+    assert.deepEqual(state.registrations.map((entry) => [entry.team.id, entry.players.length]), teams.slice(0, 4).map((team) => [team.teamId, 5]));
+
+    // Kapitan może się wypisać, a po starcie nikogo już nie dodamy.
+    assert.equal((await call(teams[3]!.cookie, 'DELETE', `${path}/registrations/${idOf(state, teams[3]!)}`)).status, 200);
+    await add(teams[4]!.teamId);
+    await call(owner.cookie, 'POST', `${path}/start`);
+    assert.equal(await code(add(teams[3]!.teamId)), '409 ALREADY_STARTED');
+
+    const draft = await call<Tournament>(owner.cookie, 'POST', '/tournaments', bracket(4));
+    assert.equal(await code(call(owner.cookie, 'POST', `/tournaments/${draft.body.slug}/teams`, { teamId: small.teamId })), '409 NOT_PUBLISHED');
+    assert.equal(await code(call(owner.cookie, 'POST', `/tournaments/${draft.body.slug}/invites`, { note: '' })), '409 NOT_PUBLISHED');
+    assert.equal(await code(call(owner.cookie, 'POST', '/tournaments', { ...bracket(4), inviteOnly: 'tak' })), '400 INVALID_INPUT');
   });
 
   test('limit nie spadnie poniżej liczby przyjętych', async () => {

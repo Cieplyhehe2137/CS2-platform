@@ -24,6 +24,7 @@ export interface TournamentRow {
   maxTeams: number;
   registrationEndsAt: Date;
   startsAt: Date;
+  inviteOnly: number;
   registrationOpen: number;
   acceptedTeams: number;
   organizer: string;
@@ -34,7 +35,8 @@ export interface TournamentRow {
 export const SELECT_TOURNAMENT = `
   SELECT t.id, t.owner_id AS ownerId, t.slug, t.name, t.rules, t.status, t.max_teams AS maxTeams,
          t.registration_ends_at AS registrationEndsAt, t.starts_at AS startsAt,
-         t.status = 'published' AND t.registration_ends_at > UTC_TIMESTAMP() AS registrationOpen,
+         t.invite_only AS inviteOnly,
+         t.status = 'published' AND NOT t.invite_only AND t.registration_ends_at > UTC_TIMESTAMP() AS registrationOpen,
          (SELECT COUNT(*) FROM registrations r
           WHERE r.tournament_id = t.id AND r.status = 'accepted') AS acceptedTeams,
          t.map_pool AS mapPool, t.stream_url AS streamUrl, u.nick AS organizer
@@ -50,6 +52,7 @@ export const summary = (row: TournamentRow): TournamentSummary => ({
   slug: row.slug,
   name: row.name,
   status: row.status,
+  inviteOnly: row.inviteOnly === 1,
   registrationOpen: row.registrationOpen === 1,
   registrationEndsAt: row.registrationEndsAt.toISOString(),
   startsAt: row.startsAt.toISOString(),
@@ -74,7 +77,7 @@ export function tournamentAccess(db: Db) {
   async function show(slug: string, viewer: User | null): Promise<Tournament> {
     const row = await find(db, slug, viewer);
     const canManage = row.ownerId === viewer?.id;
-    const [stages, registrations, teams, players, judges, announcements, servers] = await Promise.all([
+    const [stages, registrations, teams, players, judges, announcements, servers, invites] = await Promise.all([
       loadStages(db, row.id),
       rows<{ id: number; teamId: number; status: RegistrationStatus; checkedInAt: Date | null }>(db, `
         SELECT id, team_id AS teamId, status, checked_in_at AS checkedInAt FROM registrations WHERE tournament_id = ?
@@ -92,6 +95,8 @@ export function tournamentAccess(db: Db) {
         WHERE tournament_id = ? ORDER BY id DESC`, [row.id]),
       rows<Tournament['servers'][number]>(db,
         'SELECT id, name, address FROM game_servers WHERE tournament_id = ? ORDER BY id', [row.id]),
+      canManage && row.status === 'published' ? rows<Tournament['invites'][number]>(db,
+        'SELECT id, token, note FROM tournament_invites WHERE tournament_id = ? ORDER BY id', [row.id]) : [],
     ]);
     const isJudge = judges.some((judge) => judge.id === viewer?.id);
     const captainOf = (teamId: number) => teams.find((team) => team.id === teamId)?.captainId;
@@ -117,6 +122,7 @@ export function tournamentAccess(db: Db) {
       canJudge: canManage || isJudge,
       judges,
       servers: canManage || isJudge ? servers : [],
+      invites,
       announcements: announcements.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
       mapPool: row.mapPool,
       stages: stages.map((stage) => stage.config),

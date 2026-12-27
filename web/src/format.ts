@@ -14,6 +14,7 @@ export function statusLabel(tournament: TournamentSummary): string {
   if (tournament.status === 'draft') return 'Szkic';
   if (tournament.status === 'running') return 'W trakcie';
   if (tournament.status === 'finished') return 'Zakończony';
+  if (tournament.inviteOnly) return 'Tylko na zaproszenie';
   return tournament.registrationOpen ? 'Zapisy otwarte' : 'Zapisy zamknięte';
 }
 

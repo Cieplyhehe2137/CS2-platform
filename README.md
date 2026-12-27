@@ -65,6 +65,11 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
 - Zgłoszenie kopiuje skład drużyny. Kapitan może go odświeżyć aż do startu.
 - Gracz może być w turnieju tylko w jednej drużynie. Pilnuje tego też klucz w bazie.
 - Odrzucenie zgłoszenia zwalnia graczy. Tylko organizator może je potem przywrócić.
+- Turniej może być tylko na zaproszenie (`invite_only`). Kapitanowie nie zgłaszają się wtedy
+  sami, a termin zapisów nie ma znaczenia.
+- W każdym opublikowanym turnieju organizator może aż do startu dopisać istniejącą drużynę albo
+  utworzyć link z zaproszeniem. Link działa raz i od razu przyjmuje drużynę, także po końcu
+  zapisów. Limit miejsc, pełny skład i bany obowiązują tak samo.
 
 ## Mecze i wyniki
 
