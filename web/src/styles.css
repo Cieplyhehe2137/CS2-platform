@@ -332,6 +332,37 @@ details.match:hover { border-color: var(--line-strong); }
 .server .map-row { align-items: end; }
 .server button { justify-self: start; }
 
+/* Kalendarz meczów */
+.views { display: flex; gap: 8px; margin-bottom: 16px; }
+.month { container-type: inline-size; margin-top: 8px; }
+.month-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.month-head h3 { margin: 0; }
+.month-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.weekday { color: var(--muted); font-size: .75rem; text-align: center; }
+.day { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 3px; min-width: 0; min-height: 96px; padding: 6px; color: var(--muted); background: var(--layer-subtle); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: none; text-align: left; font-weight: 400; }
+.day.busy { color: var(--text); background: var(--surface); }
+.day.busy:hover { background: var(--raised); border-color: var(--line-strong); }
+.day.mine { border-color: var(--accent-line); }
+.day.selected, .day.selected:hover { border-color: var(--accent); }
+.day.busy.selected { background: var(--accent-bg); }
+.date { align-self: flex-start; min-width: 24px; padding: 0 4px; font-size: .8125rem; line-height: 24px; text-align: center; border-radius: var(--pill); }
+.date[aria-current] { color: #fff; background: var(--accent-hover); font-weight: 700; }
+.entry { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .75rem; line-height: 1.4; }
+.entry > span { color: var(--muted); }
+.entry.finished, .more-entries { color: var(--muted); }
+.entry.live, .amount.live { color: var(--live); }
+.entry.mine { color: var(--accent-bright); font-weight: 600; }
+.amount { display: none; font-size: .875rem; font-weight: 700; text-align: center; }
+/* W wąskim polu nazwy by się nie zmieściły, więc zostaje liczba meczów. */
+@container (max-width: 640px) {
+  .month-days { gap: 4px; }
+  .day { min-height: 56px; padding: 4px; }
+  .date { align-self: center; }
+  .entry { display: none; }
+  .amount { display: block; }
+}
+.undated { margin-top: 24px; }
+
 /* Veto */
 .match .body > .veto { width: 100%; }
 .veto { display: grid; gap: 14px; justify-items: start; }

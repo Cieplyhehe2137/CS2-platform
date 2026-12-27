@@ -3,6 +3,11 @@ import type { StageConfig, TournamentSummary } from '../../src/shared/tournament
 const dateTime = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' });
 const day = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 export const formatDay = (iso: string) => day.format(new Date(iso));
+const time = new Intl.DateTimeFormat('pl-PL', { timeStyle: 'short' });
+const monthName = new Intl.DateTimeFormat('pl-PL', { month: 'long', year: 'numeric' });
+export const formatTime = (iso: string) => time.format(new Date(iso));
+/** Dla miesiąca zapisanego jako RRRR-MM. */
+export const formatMonth = (month: string) => monthName.format(new Date(`${month}-15T12:00:00`));
 export const formatDate = (iso: string) => dateTime.format(new Date(iso));
 
 /** Wartość dla pola datetime-local, w strefie przeglądarki. */
