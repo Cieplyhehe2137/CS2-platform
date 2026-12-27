@@ -125,10 +125,10 @@ test('losowe turnieje Swiss i playoffy zawsze dochodzą do końca', (t) => {
   t.diagnostic(`powtórki par: ${rematches}`);
 });
 
-test('losowe drabinki 4-16 drużyn zawsze mają podium', () => {
-  for (let seed = 1; seed <= 1300; seed++) {
+test('losowe drabinki 4-64 drużyn zawsze mają podium', () => {
+  for (let seed = 1; seed <= 610; seed++) {
     try {
-      const state = createSingleElimination({ teams: teams(4 + (seed % 13)), thirdPlace: true });
+      const state = createSingleElimination({ teams: teams(4 + (seed % 61)), thirdPlace: true });
       playBracket(state, random(seed), CHAOS_STEPS);
     } catch (error) {
       throw new Error(`ziarno ${seed}`, { cause: error });

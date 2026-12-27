@@ -163,6 +163,8 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
 export function MatchCard({ stage, match, label, nameOf, busy, change, open = false }: MatchCardProps) {
   const [disputing, setDisputing] = useState(false);
   const [note, setNote] = useState('');
+  // Przy setkach meczów rysowanie zwiniętych formularzy kosztowałoby dziesiątki tysięcy elementów.
+  const [opened, setOpened] = useState(open);
   const { slug = '' } = useParams();
   const names: [string, string] = [nameOf(match.teamA), nameOf(match.teamB)];
   const path = `/stages/${stage}/matches/${match.key}`;
@@ -193,9 +195,9 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
 
   // Kolejność to pilność: wezwanie, trwające veto, potem to, co trzeba zrobić. Mapy i narzędzia stoją obok.
   return (
-    <details className={wide ? `${className} wide` : className} open={open}>
+    <details className={wide ? `${className} wide` : className} open={open} onToggle={() => setOpened(true)}>
       <summary>{head}</summary>
-      <div className="body">
+      {opened && <div className="body">
         <MatchCall {...room} />
         {result && <Maps result={result} names={names} />}
         {!result && played && <Maps result={played} names={names} />}
@@ -262,7 +264,7 @@ export function MatchCard({ stage, match, label, nameOf, busy, change, open = fa
             )}
           </div>
         </div>
-      </div>
+      </div>}
     </details>
   );
 }

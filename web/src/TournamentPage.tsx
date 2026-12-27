@@ -70,6 +70,7 @@ export function TournamentPage() {
   const started = tournament.status === 'running' || tournament.status === 'finished';
   const has = (format: string) => started && tournament.stages.some((stage) => stage.format === format);
   const props = { tournament, busy, change };
+  const accepted = tournament.registrations.filter((entry) => entry.status === 'accepted');
   const waiting = tournament.canJudge ? decisions(tournament) : 0;
   const tabs = [
     { id: '', name: 'Przegląd', show: true, view: <OverviewTab {...props} /> },
@@ -113,8 +114,8 @@ export function TournamentPage() {
         </div>
         {tournament.streamUrl && <StreamLink url={tournament.streamUrl} />}
         </div>
-        <div className="lineup">
-          {tournament.registrations.filter((entry) => entry.status === 'accepted').map(({ id, team }) => (
+        <div className={accepted.length > 16 ? 'lineup dense' : 'lineup'}>
+          {accepted.map(({ id, team }) => (
             <Link key={id} to={`/druzyny/${team.id}`} title={team.name} aria-label={team.name}><Avatar src={team.logoUrl} name={team.tag} /></Link>
           ))}
         </div>

@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import type { Registration, Tournament } from '../../src/shared/tournament.ts';
 import { Avatar } from './session.tsx';
 
-export function TeamRow({ entry, seed, actions }: { entry: Registration; seed?: number; actions?: ReactNode }) {
+export function TeamRow({ entry, seed, actions }: { entry: Registration; seed?: ReactNode; actions?: ReactNode }) {
   return (
     <li className="row">
-      {seed !== undefined && <span className="muted seed">{seed}</span>}
+      {seed}
       <Avatar src={entry.team.logoUrl} name={entry.team.tag} />
       <div className="nick grow">
         <Link to={`/druzyny/${entry.team.id}`}><strong>{entry.team.name}</strong></Link>

@@ -7,6 +7,7 @@ import type { Registration, Tournament } from '../../src/shared/tournament.ts';
 import { api, messageOf } from './api.ts';
 import type { PlayProps } from './play-helpers.tsx';
 import { OrganizerTools } from './OrganizerTools.tsx';
+import { moved, SeedInput } from './SeedInput.tsx';
 import { TeamRow } from './TeamsTab.tsx';
 import { TournamentForm } from './TournamentForm.tsx';
 
@@ -44,11 +45,8 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
       : 'Wystartować turniej? Potem nie zmienisz formatu ani drużyn, a skład tylko awaryjnie.';
     if (window.confirm(missing + question)) void change('POST', '/start');
   };
-  const move = (index: number, step: number) => {
-    const order = accepted.map((entry) => entry.id);
-    [order[index], order[index + step]] = [order[index + step]!, order[index]!];
-    void change('PUT', '/seeds', { registrationIds: order });
-  };
+  const move = (from: number, to: number) =>
+    void change('PUT', '/seeds', { registrationIds: moved(accepted.map((entry) => entry.id), from, to) });
   const decide = (entry: Registration, status: 'accepted' | 'rejected', label: string) => {
     const save = () => {
       if (entry.status === 'accepted' && !window.confirm(`Usunąć drużynę ${entry.team.name} z listy przyjętych?`)) return;
@@ -92,7 +90,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
       )}
       <h3>Przyjęte <span className="muted">{accepted.length}/{tournament.maxTeams}</span></h3>
       <p className="muted">
-        {accepted.length === 0 ? 'Żadna drużyna nie została jeszcze przyjęta.' : 'Kolejność to rozstawienie: 1 to teoretycznie najsilniejsza drużyna.'}
+        {accepted.length === 0 ? 'Żadna drużyna nie została jeszcze przyjęta.' : 'Kolejność to rozstawienie: 1 to teoretycznie najsilniejsza drużyna. Numer możesz wpisać, a reszta się przesunie.'}
       </p>
       {tournament.checkInOpen && accepted.length > 0 && (
         <p>
@@ -102,7 +100,9 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
       )}
       <ol className="list">
         {accepted.map((entry, index) => (
-          <TeamRow key={entry.id} entry={entry} seed={index + 1} actions={(
+          <TeamRow key={entry.id} entry={entry} seed={(
+            <SeedInput index={index} count={accepted.length} name={entry.team.name} disabled={busy} onMove={(to) => move(index, to)} />
+          )} actions={(
             <>
               {tournament.checkInOpen && (
                 <label className="check">
@@ -111,8 +111,8 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
                   Obecni
                 </label>
               )}
-              <button className="quiet" aria-label={`${entry.team.name}: wyżej`} disabled={busy || index === 0} onClick={() => move(index, -1)}>↑</button>
-              <button className="quiet" aria-label={`${entry.team.name}: niżej`} disabled={busy || index === accepted.length - 1} onClick={() => move(index, 1)}>↓</button>
+              <button className="quiet" aria-label={`${entry.team.name}: wyżej`} disabled={busy || index === 0} onClick={() => move(index, index - 1)}>↑</button>
+              <button className="quiet" aria-label={`${entry.team.name}: niżej`} disabled={busy || index === accepted.length - 1} onClick={() => move(index, index + 1)}>↓</button>
               {decide(entry, 'rejected', 'Usuń')}
             </>
           )} />

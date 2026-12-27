@@ -5,6 +5,7 @@ import type { ErrorRequestHandler, Express } from 'express';
 import type { ApiError, Session } from '../shared/api.ts';
 import { adminRouter, banOf } from './admin.ts';
 import { authRouter, currentUser } from './auth.ts';
+import { compressJson } from './compress.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { gameEventsRouter, gameServerRouter } from './game-server.ts';
@@ -33,6 +34,7 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
 
   // Przed sprawdzaniem Origin: te adresy woła serwer gry, a nie przeglądarka.
   app.use('/api', gameEventsRouter(db, config));
+  app.use('/api', compressJson);
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const { origin } = req.headers;

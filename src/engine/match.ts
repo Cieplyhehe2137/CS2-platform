@@ -1,3 +1,7 @@
+/** Granice dla drabinek i dla całego turnieju; Swiss i grupy mają jeszcze własne. */
+export const MIN_TEAMS = 4;
+export const MAX_TEAMS = 64;
+
 export type TeamId = string;
 export type Side = 'A' | 'B';
 export type BestOf = 1 | 3 | 5;

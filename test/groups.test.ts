@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createGroups, createPlayoffs, groupMatches, groupStandings, isGroupsFinished, playoffsMatchQualifier,
+  cheapestAssignment, createGroups, createPlayoffs, groupMatches, groupStandings, isGroupsFinished, playoffsMatchQualifier,
   qualifiedTeams, setGroupsWithdrawal, singleEliminationMatches, splitIntoGroups, updateGroups,
 } from '../src/engine/index.ts';
 import type { GroupsState, MapScore, Match } from '../src/engine/index.ts';
@@ -25,6 +25,7 @@ test('podział wężykiem i odrzucanie zbyt małych grup', () => {
   const create = (count: number, groups: number, advance: number) => () => createGroups({ teams: teams(count), groups, advance });
   throwsCode(create(11, 4, 2), 'INVALID_CONFIG');
   throwsCode(create(12, 4, 3), 'INVALID_CONFIG');
+  throwsCode(create(17, 1, 1), 'INVALID_CONFIG');
   throwsCode(create(8, 0, 1), 'INVALID_CONFIG');
   throwsCode(create(8, 1.5, 1), 'INVALID_CONFIG');
   throwsCode(create(8, 2, 0), 'INVALID_CONFIG');
@@ -101,7 +102,7 @@ test('wycofana drużyna przegrywa nierozegrane mecze, a rozegrane zostają', () 
 });
 
 test('awans do playoffów: drużyny z jednej grupy nie wpadają na siebie od razu', () => {
-  for (const [count, groups, advance] of [[8, 2, 2], [16, 4, 2], [12, 3, 2], [16, 2, 4], [12, 4, 1], [15, 5, 2], [16, 4, 3], [16, 1, 8]] as const) {
+  for (const [count, groups, advance] of [[8, 2, 2], [16, 4, 2], [12, 3, 2], [16, 2, 4], [12, 4, 1], [15, 5, 2], [16, 4, 3], [16, 1, 8], [64, 16, 2], [64, 8, 4], [48, 12, 2], [50, 16, 1], [64, 16, 3], [64, 4, 8]] as const) {
     const state = finish(createGroups({ teams: teams(count), groups, advance }));
     const qualified = qualifiedTeams(state);
     assert.equal(new Set(qualified).size, groups * advance);
@@ -121,6 +122,20 @@ test('awans do playoffów: drużyny z jednej grupy nie wpadają na siebie od raz
   const opening = singleEliminationMatches(createPlayoffs(state)).filter((match) => match.round === 1);
   const half = opening.slice(0, 2).flatMap((match) => [groupOf.get(match.teamA!), groupOf.get(match.teamB!)]);
   assert.deepEqual(half.toSorted(), [1, 2, 3, 4]);
+});
+
+test('przypisanie jest najtańsze: tyle samo co przy sprawdzeniu wszystkich kolejności', () => {
+  const orders = (items: number[]): number[][] => (items.length < 2 ? [items]
+    : items.flatMap((item) => orders(items.filter((other) => other !== item)).map((rest) => [item, ...rest])));
+  for (let seed = 1; seed <= 300; seed++) {
+    const rng = random(seed);
+    const size = 1 + (seed % 6);
+    const costs = Array.from({ length: size }, () => Array.from({ length: size }, () => (rng() < 0.4 ? 0 : 100 ** Math.floor(rng() * 5))));
+    const total = (columns: number[]) => columns.reduce((sum, column, row) => sum + costs[row]![column]!, 0);
+    const found = cheapestAssignment(costs);
+    assert.equal(new Set(found).size, size);
+    assert.equal(total(found), Math.min(...orders(costs.map((_, index) => index)).map(total)), `ziarno ${seed}`);
+  }
 });
 
 test('korekta w grupie zmienia zgodność z playoffami', () => {

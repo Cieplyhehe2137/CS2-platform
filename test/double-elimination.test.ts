@@ -16,7 +16,7 @@ const report = (state: DoubleEliminationState, id: string, side: Side) =>
 const favourite = (match: BracketMatch): Side => (seedOf(match.teamA) < seedOf(match.teamB) ? 'A' : 'B');
 function finish(state: DoubleEliminationState, pick = favourite) {
   for (let steps = 0; !doubleEliminationPodium(state).finished; steps++) {
-    assert.ok(steps < 100, 'drabinka się nie kończy');
+    assert.ok(steps < 200, 'drabinka się nie kończy');
     const next = doubleEliminationMatches(state).find((match) => match.status === 'ready' || match.status === 'live')!;
     state = report(state, next.id, pick(next));
   }
@@ -46,8 +46,12 @@ test('osiem drużyn: przegrani półfinałów trafiają do przeciwnej części',
   assert.deepEqual([get(state, 'l2m1').teamA, get(state, 'l2m2').teamA], ['T3', 'T4']);
 });
 
-test('każda drużyna 4-16 odpada dopiero po drugiej porażce', () => {
-  for (let count = 4; count <= 16; count++) {
+/** Tyle pierwszych rund przegranych jest wolnych od powtórek, zależnie od rozmiaru drabinki. */
+const FRESH_ROUNDS = new Map([[4, 1], [8, 2], [16, 3], [32, 4], [64, 6]]);
+
+test('każda drużyna 4-64 odpada dopiero po drugiej porażce', () => {
+  for (const count of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 24, 31, 32, 33, 48, 63, 64]) {
+    const fresh = FRESH_ROUNDS.get(2 ** Math.ceil(Math.log2(count)))!;
     for (let seed = 1; seed <= 20; seed++) {
       const rng = random(count * 100 + seed);
       const state = finish(createDoubleElimination({ teams: teams(count) }), () => (rng() < 0.5 ? 'A' : 'B'));
@@ -62,9 +66,9 @@ test('każda drużyna 4-16 odpada dopiero po drugiej porażce', () => {
         const upperFinalist = get(state, 'final').teamA;
         assert.equal(losses.length, team === first ? (team === upperFinalist ? 0 : 1) : team === upperFinalist ? 1 : 2, `${count}/${seed}/${team}`);
       }
-      // W pierwszych dwóch rundach przegranych nikt nie spotyka drużyny, z którą już grał.
+      // W tych rundach nikt nie spotyka drużyny, z którą już grał.
       const finalId = matches.at(-2)!.id;
-      for (const match of played.filter((entry) => entry.bracket === 'lower' && entry.round <= 2 && entry.id !== finalId)) {
+      for (const match of played.filter((entry) => entry.bracket === 'lower' && entry.round <= fresh && entry.id !== finalId)) {
         const earlier = played.filter((entry) => entry !== match
           && [entry.teamA, entry.teamB].includes(match.teamA) && [entry.teamA, entry.teamB].includes(match.teamB));
         assert.ok(earlier.every((entry) => entry.id === 'final' || entry.bracket === 'lower'), `${count}/${seed}/${match.id}`);
@@ -83,7 +87,7 @@ test('wolne losy: pięć drużyn, a pustych meczów nie ma na liście', () => {
   throwsCode(() => updateDoubleElimination(state, 'l1m1', { type: 'start' }), 'INVALID_STATE');
   throwsCode(() => updateDoubleElimination(state, 'l1m2', { type: 'start' }), 'NOT_FOUND');
   throwsCode(() => createDoubleElimination({ teams: teams(3) }), 'INVALID_CONFIG');
-  throwsCode(() => createDoubleElimination({ teams: teams(17) }), 'INVALID_CONFIG');
+  throwsCode(() => createDoubleElimination({ teams: teams(65) }), 'INVALID_CONFIG');
 });
 
 test('korekta przesuwa obie drużyny, a rozpoczęte mecze w obu drabinkach ją blokują', () => {

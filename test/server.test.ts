@@ -398,7 +398,8 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     const bad: [string, object][] = [
       ['Swiss dla 12', settings({ maxTeams: 12 })],
       ['3 drużyny', bracket(3)],
-      ['17 drużyn', bracket(17)],
+      ['65 drużyn', bracket(65)],
+      ['grupa większa niż 16', settings({ maxTeams: 17, stages: [{ format: 'groups', bestOf: 1, groups: 1, advance: 1 }] })],
       ['bez faz', settings({ stages: [] })],
       ['dwa razy Swiss', settings({ stages: [swiss, swiss] })],
       ['BO5', settings({ stages: [{ ...swiss, bestOf: 5 as 3 }] })],

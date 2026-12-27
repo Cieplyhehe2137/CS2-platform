@@ -13,6 +13,10 @@ export function GroupsTab(props: PlayProps) {
   if (!stage || config?.format !== 'groups') return null;
   const teams = new Map(tournament.registrations.map((entry) => [entry.id, entry.team]));
   const single = config.groups === 1;
+  const rounds = roundsOf(stage);
+  // Przy wielu meczach otwarta jest tylko kolejka, która trwa, a po fazie żadna.
+  const isLong = stage.matches.length > 48;
+  const current = rounds.find((round) => round.matches.some((match) => match.status !== 'finished'))?.name;
   const hasPlayoffs = tournament.stages.length > 1;
   const status = hasPlayoffs
     ? { active: 'Gra dalej', advanced: 'Awans', eliminated: 'Odpada' }
@@ -57,12 +61,17 @@ export function GroupsTab(props: PlayProps) {
           </div>
         ))}
       </div>
-      {roundsOf(stage).map((round) => (
-        <div key={round.name}>
-          <h3>{round.name}</h3>
-          <MatchGrid {...props} matches={round.matches.map((match) => ({ stage, match }))} labels={!single} />
-        </div>
-      ))}
+      {rounds.map((round) => {
+        const grid = <MatchGrid {...props} matches={round.matches.map((match) => ({ stage, match }))} labels={!single} />;
+        if (!isLong) return <div key={round.name}><h3>{round.name}</h3>{grid}</div>;
+        const finished = round.matches.filter((match) => match.status === 'finished').length;
+        return (
+          <details key={round.name} open={round.name === current}>
+            <summary>{round.name} <span className="muted">{finished}/{round.matches.length}</span></summary>
+            {grid}
+          </details>
+        );
+      })}
     </section>
   );
 }

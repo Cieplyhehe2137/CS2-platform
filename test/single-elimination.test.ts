@@ -27,7 +27,7 @@ test('wolne losy dostają najwyżej rozstawieni, dla każdej liczby drużyn 4-16
     assert.deepEqual(new Set(byes), new Set(teams(expected)), `${count} drużyn`);
   }
   throwsCode(() => createSingleElimination({ teams: teams(3) }), 'INVALID_CONFIG');
-  throwsCode(() => createSingleElimination({ teams: teams(17) }), 'INVALID_CONFIG');
+  throwsCode(() => createSingleElimination({ teams: teams(65) }), 'INVALID_CONFIG');
   throwsCode(() => createSingleElimination({ teams: ['a', 'a', 'b', 'c'] }), 'INVALID_CONFIG');
 });
 
