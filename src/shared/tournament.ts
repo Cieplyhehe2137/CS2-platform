@@ -34,6 +34,20 @@ export interface TournamentSettings {
   mapPool: string[] | null;
 }
 
+/** Nagroda za miejsce albo wyróżnienie, np. MVP. */
+export interface Prize {
+  name: string;
+  prize: string;
+}
+
+/** To, co organizator może zmieniać na stronie turnieju w każdej chwili, także po jego końcu. */
+export interface TournamentDetails {
+  description: string;
+  prizes: Prize[];
+  /** Planowany koniec. */
+  endsAt: string | null;
+}
+
 export interface TournamentSummary {
   slug: string;
   name: string;
@@ -42,8 +56,21 @@ export interface TournamentSummary {
   registrationOpen: boolean;
   registrationEndsAt: string;
   startsAt: string;
+  /** Kiedy zapadł ostatni wynik. */
+  finishedAt: string | null;
+  imageUrl: string | null;
   maxTeams: number;
   acceptedTeams: number;
+}
+
+export interface ArchivedTournament extends TournamentSummary {
+  /** Brak, gdy turniej kończy się bez jednego zwycięzcy, np. na kilku grupach. */
+  winner: TeamSummary | null;
+}
+
+export interface Archive {
+  tournaments: ArchivedTournament[];
+  more: boolean;
 }
 
 export interface Registration {
@@ -59,7 +86,7 @@ export interface Registration {
   checkedIn: boolean;
 }
 
-export interface Tournament extends TournamentSummary {
+export interface Tournament extends TournamentSummary, TournamentDetails {
   rules: string;
   stages: StageConfig[];
   mapPool: string[] | null;
@@ -109,6 +136,12 @@ export const MAX_SERVERS = 10;
 export const MAX_INVITES = 64;
 export const MAX_ANNOUNCEMENTS = 20;
 export const MAX_ANNOUNCEMENT = 1000;
+
+export const MAX_DESCRIPTION = 5000;
+export const MAX_PRIZES = 10;
+export const MAX_PRIZE_NAME = 40;
+export const MAX_PRIZE = 100;
+export const MAX_IMAGE_BYTES = 1024 * 1024;
 
 export const MAX_STAGES = 3;
 

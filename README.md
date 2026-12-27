@@ -70,6 +70,10 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
 - Odrzucenie zgłoszenia zwalnia graczy. Tylko organizator może je potem przywrócić.
 - Turniej może być tylko na zaproszenie (`invite_only`). Kapitanowie nie zgłaszają się wtedy
   sami, a termin zapisów nie ma znaczenia.
+- Opis, nagrody, planowany koniec i obrazek organizator zmienia w każdej chwili, także po turnieju.
+  Obrazek leży w bazie (`tournament_images`) i trafia też do podglądu linku.
+- `finished_at` zapisuje się samo po ostatnim wyniku. Strona główna pokazuje trzy ostatnie
+  zakończone turnieje, a `/archiwum` wszystkie, ze zwycięzcą wyliczonym ze stanu silnika.
 - W każdym opublikowanym turnieju organizator może aż do startu dopisać istniejącą drużynę albo
   utworzyć link z zaproszeniem. Link działa raz i od razu przyjmuje drużynę, także po końcu
   zapisów. Limit miejsc, pełny skład i bany obowiązują tak samo.

@@ -8,6 +8,7 @@ import { authRouter, currentUser } from './auth.ts';
 import { compressJson } from './compress.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
+import { detailsRouter } from './details.ts';
 import { gameEventsRouter, gameServerRouter } from './game-server.ts';
 import { HttpError } from './http.ts';
 import { invitesRouter } from './invites.ts';
@@ -57,6 +58,7 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
   app.use('/api/auth', authRouter(db, config, fetchFn));
   app.use('/api', teamsRouter(db));
   app.use('/api', tournamentsRouter(db));
+  app.use('/api', detailsRouter(db));
   app.use('/api', invitesRouter(db));
   app.use('/api', playRouter(db));
   app.use('/api', gameServerRouter(db, config));

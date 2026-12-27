@@ -32,6 +32,11 @@ export function withPreview(html: string, tournament: TournamentSummary, origin:
     `<meta property="og:title" content="${title}" />`,
     `<meta property="og:description" content="${description}" />`,
     `<meta property="og:url" content="${escapeHtml(`${origin}/turnieje/${tournament.slug}`)}" />`,
+    // Z obrazkiem Discord pokazuje dużą kartę zamiast małej.
+    ...(tournament.imageUrl ? [
+      `<meta property="og:image" content="${escapeHtml(origin + tournament.imageUrl)}" />`,
+      '<meta name="twitter:card" content="summary_large_image" />',
+    ] : []),
   ].join('\n    ');
   // Funkcja zamiast tekstu: nazwa turnieju może zawierać `$&`.
   return html.replace(/<title>.*?<\/title>/, () => tags);

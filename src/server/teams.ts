@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
-import express, { Router } from 'express';
+import { randomBytes } from 'node:crypto';
+import { Router } from 'express';
 import type { Request } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
 import { MAX_LOGO_BYTES, MAX_PLAYERS, MAX_SUBSTITUTES } from '../shared/api.ts';
@@ -10,6 +10,7 @@ import type { User } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
 import type { Db, Queryable } from './db.ts';
 import { HttpError, idParam, textField, titleField } from './http.ts';
+import { imageBody, imageField } from './images.ts';
 
 export interface TeamRow {
   id: number;
@@ -72,14 +73,6 @@ async function withUniqueName<T>(work: () => Promise<T>): Promise<T> {
     if (isDuplicate(error)) throw new HttpError(409, 'NAME_TAKEN', 'Ta nazwa drużyny jest już zajęta.');
     throw error;
   }
-}
-
-/** Typ po zawartości pliku; nagłówek od klienta nic nie gwarantuje. */
-function imageType(data: Buffer): string | null {
-  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
-  if (data.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
-  if (data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
-  return null;
 }
 
 export function teamsRouter(db: Db): Router {
@@ -197,14 +190,9 @@ export function teamsRouter(db: Db): Router {
   });
 
   router.put('/teams/:id/logo',
-    express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: MAX_LOGO_BYTES }),
+    imageBody(MAX_LOGO_BYTES),
     async (req, res) => {
-      const data: unknown = req.body;
-      const mime = Buffer.isBuffer(data) ? imageType(data) : null;
-      if (!Buffer.isBuffer(data) || !mime) {
-        throw new HttpError(400, 'INVALID_LOGO', 'Logo musi być plikiem PNG, JPG lub WebP.');
-      }
-      const version = createHash('sha256').update(data).digest('hex').slice(0, 12);
+      const { mime, version, data } = imageField(req);
       const { user, teamId } = await editTeam(req, async (tx) => {
         await run(tx, 'REPLACE INTO team_logos (team_id, mime, version, data) VALUES (?, ?, ?, ?)',
           [idParam(req, 'id'), mime, version, data]);

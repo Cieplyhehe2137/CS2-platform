@@ -4,6 +4,7 @@ import type { Session } from '../../src/shared/api.ts';
 import { AccountPage } from './AccountPage.tsx';
 import { AdminPage } from './AdminPage.tsx';
 import { api, messageOf } from './api.ts';
+import { ArchivePage } from './ArchivePage.tsx';
 import { formatDate } from './format.ts';
 import { Home } from './Home.tsx';
 import { InvitePage } from './InvitePage.tsx';
@@ -47,6 +48,7 @@ export function App() {
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="32" height="32" />Do Trzynastu</Link>
         <nav aria-label="Strona">
           <NavLink to="/" end>Turnieje</NavLink>
+          <NavLink to="/archiwum">Archiwum</NavLink>
           {session.user?.isOrganizer && <NavLink to="/nowy-turniej">Nowy turniej</NavLink>}
           {session.user?.isAdmin && <NavLink to="/administracja">Administracja</NavLink>}
         </nav>
@@ -74,6 +76,7 @@ export function App() {
           <Route path="/dolacz/:token" element={<InvitePage />} />
           <Route path="/zaproszenie/:slug/:token" element={<TournamentInvitePage />} />
           <Route path="/turnieje/:slug/:tab?" element={<TournamentPage />} />
+          <Route path="/archiwum" element={<ArchivePage />} />
           <Route path="/nowy-turniej" element={<NewTournamentPage />} />
           <Route path="/administracja" element={<AdminPage />} />
           <Route path="/konto" element={<AccountPage />} />
