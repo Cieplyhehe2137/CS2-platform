@@ -38,3 +38,6 @@ export function describeStage(stage: StageConfig): string {
   const third = stage.thirdPlace ? ', z meczem o 3. miejsce' : '';
   return `Single Elimination, mecze BO${stage.bestOf}, finał BO${stage.finalBestOf}${third}`;
 }
+
+const shortDay = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium' });
+export const formatShortDay = (iso: string) => shortDay.format(new Date(iso));

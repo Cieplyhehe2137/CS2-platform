@@ -119,6 +119,21 @@ export interface HistoryEntry {
   createdAt: string;
 }
 
+/** Rundy w meczu na jednej mapie, a w dłuższym wygrane mapy; null przy walkowerze i bez wyniku. */
+export function seriesScore(result: MatchResult | null): [number, number] | null {
+  if (result?.kind !== 'played') return null;
+  const [first] = result.maps;
+  if (result.maps.length === 1) return [first!.a, first!.b];
+  return [result.maps.filter(({ a, b }) => a > b).length, result.maps.filter(({ a, b }) => b > a).length];
+}
+
+/** Kolejność grania w fazie. W Double Elimination obie drabinki idą równolegle. */
+export function playOrder({ bracket, round }: { bracket?: MatchView['bracket']; round: number }): number {
+  if (bracket === 'final') return 1000;
+  if (bracket === 'lower') return round + 1;
+  return bracket === 'upper' ? Math.max(1, 2 * round - 2) : round;
+}
+
 /** 1 to grupa A. */
 export const groupName = (group: number) => `Grupa ${String.fromCharCode(64 + group)}`;
 

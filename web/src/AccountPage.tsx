@@ -35,6 +35,7 @@ export function AccountPage() {
         <div className="nick">
           <strong>{user.nick}</strong>
           <div className="muted small">Nick i avatar pochodzą ze Steama. Odświeżają się przy logowaniu.</div>
+          <Link to={`/gracze/${user.id}`}>Twój profil publiczny</Link>
         </div>
       </section>
       {!user.isOrganizer && (

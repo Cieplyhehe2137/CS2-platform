@@ -3,6 +3,9 @@ export const MAX_PLAYERS = 5;
 export const MAX_SUBSTITUTES = 2;
 export const MAX_LOGO_BYTES = 512 * 1024;
 
+/** Tak nazywa się w starych turniejach ktoś, kto usunął konto. */
+export const DELETED_NICK = 'Usunięty gracz';
+
 export type MemberRole = 'player' | 'substitute';
 
 export interface TeamSummary {
@@ -106,8 +109,6 @@ export interface TeamMember {
 export interface Team extends TeamSummary {
   captainId: number;
   members: TeamMember[];
-  /** Turnieje, do których drużyna została przyjęta. */
-  tournaments: { slug: string; name: string; startsAt: string }[];
   /** Tylko dla kapitana. */
   inviteToken: string | null;
 }

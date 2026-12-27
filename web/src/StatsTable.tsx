@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { adr, headshotRate, rating } from '../../src/shared/stats.ts';
 import type { PlayerStats } from '../../src/shared/stats.ts';
+import { PlayerLink } from './PlayerLink.tsx';
 
 const decimal = (value: number, digits: number) => value.toFixed(digits).replace('.', ',');
 
@@ -62,7 +63,7 @@ export function StatsTable<T extends PlayerStats>({ players, label, detail, show
           {sorted.map((player, index) => (
             <tr key={`${player.id}/${index}`}>
               {ranked && <td className="num muted">{index + 1}</td>}
-              <td><strong className="nick">{player.nick}</strong>{detail && <div className="small">{detail(player)}</div>}</td>
+              <td><strong><PlayerLink id={player.id} nick={player.nick} /></strong>{detail && <div className="small">{detail(player)}</div>}</td>
               {columns.map((column) => {
                 const number = column.value(player);
                 return <td key={column.id} className={['num', sort.id === column.id && 'digits', column.minor && 'minor'].filter(Boolean).join(' ')}>{column.format ? column.format(number) : number}</td>;

@@ -1,7 +1,7 @@
 import { Router } from 'express';
+import { DELETED_NICK } from '../shared/api.ts';
 import { addLines } from '../shared/stats.ts';
 import type { MatchStats, PlayerStats, StatLine, TeamStats, TournamentStats } from '../shared/stats.ts';
-import { DELETED_NICK } from './account.ts';
 import { currentUser } from './auth.ts';
 import { fromJson, rows } from './db.ts';
 import type { Db, Queryable } from './db.ts';
@@ -12,7 +12,7 @@ import { isOfficial, isShown } from './player-stats.ts';
 import type { MapPlayer, StatsRow } from './player-stats.ts';
 import { slugParam, tournamentAccess } from './tournament-access.ts';
 
-interface FullRow extends StatsRow { teamA: number; teamB: number; players: MapPlayer[] }
+export interface FullRow extends StatsRow { teamA: number; teamB: number; players: MapPlayer[] }
 
 async function loadFull(db: Queryable, where: string, params: (string | number)[]): Promise<FullRow[]> {
   const found = await rows<FullRow>(db, `
@@ -31,6 +31,10 @@ const official = (stages: Pick<Stage, 'id' | 'state'>[], found: FullRow[]): Full
   });
 };
 
+/** Mapy z turnieju zgodne z oficjalnymi wynikami. */
+export const loadOfficial = async (db: Queryable, tournamentId: number, stages: Pick<Stage, 'id' | 'state'>[]): Promise<FullRow[]> =>
+  official(stages, await loadFull(db, 'JOIN stages s ON s.id = m.stage_id WHERE s.tournament_id = ?', [tournamentId]));
+
 async function nicksOf(db: Queryable, ids: number[]): Promise<(id: number) => string> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return () => DELETED_NICK;
@@ -41,7 +45,7 @@ async function nicksOf(db: Queryable, ids: number[]): Promise<(id: number) => st
 }
 
 /** Sumuje mapy po graczu i drużynie. */
-function totals(found: FullRow[]) {
+export function totals(found: FullRow[]) {
   const sums = new Map<string, { id: number; team: number; maps: number; line: StatLine }>();
   for (const { players, teamA, teamB } of found) {
     for (const { id, side, ...line } of players) {
@@ -53,14 +57,35 @@ function totals(found: FullRow[]) {
   return [...sums.values()];
 }
 
+/** Ten sam gracz z kilku drużyn i turniejów to jeden wiersz. */
+export function mergeLines(found: ReturnType<typeof totals>): Omit<PlayerStats, 'nick'>[] {
+  const players = new Map<number, Omit<PlayerStats, 'nick'>>();
+  for (const { id, maps, line } of found) {
+    const before = players.get(id);
+    players.set(id, { id, maps: (before?.maps ?? 0) + maps, ...(before ? addLines(before, line) : line) });
+  }
+  return [...players.values()];
+}
+
+/** Bilans na mapach, od najczęściej granej. `isA` mówi, po której stronie byliśmy. */
+export function mapRecord(found: FullRow[], isA: (row: FullRow) => boolean) {
+  const maps = new Map<string, { map: string; won: number; lost: number }>();
+  for (const row of found) {
+    const entry = maps.get(row.map) ?? { map: row.map, won: 0, lost: 0 };
+    if (isA(row) === row.scoreA > row.scoreB) entry.won++;
+    else entry.lost++;
+    maps.set(row.map, entry);
+  }
+  return [...maps.values()].sort((a, b) => b.won + b.lost - a.won - a.lost || a.map.localeCompare(b.map, 'pl'));
+}
+
 export function statsRouter(db: Db): Router {
   const router = Router();
   const { find } = tournamentAccess(db);
 
   router.get('/tournaments/:slug/stats', async (req, res) => {
     const { id } = await find(db, slugParam(req), await currentUser(db, req));
-    const found = official(await loadStages(db, id),
-      await loadFull(db, 'JOIN stages s ON s.id = m.stage_id WHERE s.tournament_id = ?', [id]));
+    const found = await loadOfficial(db, id, await loadStages(db, id));
     const sums = totals(found);
     const nick = await nicksOf(db, sums.map((entry) => entry.id));
     res.json({
@@ -92,24 +117,11 @@ export function statsRouter(db: Db): Router {
     const found = official(stages.map(({ id, state }) => ({ id, state: fromJson(state) })), await loadFull(db, `
       JOIN stages s ON s.id = m.stage_id JOIN registrations r ON r.tournament_id = s.tournament_id
       WHERE r.team_id = ? AND r.id IN (m.team_a, m.team_b)`, [teamId]));
-    // Ten sam gracz z kilku turniejów to jeden wiersz.
-    const players = new Map<number, Omit<PlayerStats, 'nick'>>();
-    for (const { id, team, maps, line } of totals(found)) {
-      if (!registrations.has(team)) continue;
-      const before = players.get(id);
-      players.set(id, { id, maps: (before?.maps ?? 0) + maps, ...(before ? addLines(before, line) : line) });
-    }
-    const maps = new Map<string, { map: string; won: number; lost: number }>();
-    for (const { map, teamA, scoreA, scoreB } of found) {
-      const entry = maps.get(map) ?? { map, won: 0, lost: 0 };
-      if (registrations.has(teamA) === scoreA > scoreB) entry.won++;
-      else entry.lost++;
-      maps.set(map, entry);
-    }
-    const nick = await nicksOf(db, [...players.keys()]);
+    const players = mergeLines(totals(found).filter(({ team }) => registrations.has(team)));
+    const nick = await nicksOf(db, players.map(({ id }) => id));
     res.json({
-      players: [...players.values()].map((player) => ({ ...player, nick: nick(player.id) })),
-      maps: [...maps.values()].sort((a, b) => b.won + b.lost - a.won - a.lost || a.map.localeCompare(b.map, 'pl')),
+      players: players.map((player) => ({ ...player, nick: nick(player.id) })),
+      maps: mapRecord(found, ({ teamA }) => registrations.has(teamA)),
     } satisfies TeamStats);
   });
 

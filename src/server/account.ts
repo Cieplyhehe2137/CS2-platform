@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
+import { DELETED_NICK } from '../shared/api.ts';
 import { rows, run, transaction } from './db.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
 
-export const DELETED_NICK = 'Usunięty gracz';
 const NOTE = 'Uwaga usunięta razem z kontem.';
 
 const conflict = (code: string, message: string) => new HttpError(409, code, message);

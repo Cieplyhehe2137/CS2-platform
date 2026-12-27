@@ -1,6 +1,7 @@
 import type { PoolConnection } from 'mysql2/promise';
 import type { Match } from '../engine/index.ts';
 import type { NoticeKind } from '../shared/api.ts';
+import { seriesScore } from '../shared/play.ts';
 import { rows, run } from './db.ts';
 
 type Teams = Pick<Match, 'id' | 'teamA' | 'teamB'>;
@@ -90,10 +91,7 @@ export interface StageChange {
 
 function describeResult({ result, teamA, teamB, winner, loser }: Match, name: (id: string | null) => string): string {
   if (result?.kind !== 'played') return `Walkower: ${name(winner)} wygrywa z ${name(loser)}`;
-  const [first] = result.maps;
-  const won = (side: 'a' | 'b') => result.maps.filter((map) => map[side] > map[side === 'a' ? 'b' : 'a']).length;
-  const score = result.maps.length === 1 ? `${first!.a}:${first!.b}` : `${won('a')}:${won('b')}`;
-  return `Wynik: ${name(teamA)} ${score} ${name(teamB)}`;
+  return `Wynik: ${name(teamA)} ${seriesScore(result)!.join(':')} ${name(teamB)}`;
 }
 
 /** Porównuje mecze sprzed zmiany i po niej: nowe pary, wyniki i start fazy. */

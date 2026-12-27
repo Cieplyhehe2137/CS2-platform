@@ -38,6 +38,7 @@ export interface TournamentRow {
   imageVersion: string | null;
   hiddenReason: string | null;
   discord: number;
+  ranked: number;
 }
 
 /** Turniej razem z osobami, które go prowadzą: właścicielem i współorganizatorami. */
@@ -51,7 +52,7 @@ export const SELECT_TOURNAMENT = `
          (SELECT COUNT(*) FROM registrations r
           WHERE r.tournament_id = t.id AND r.status = 'accepted') AS acceptedTeams,
          t.map_pool AS mapPool, t.stream_url AS streamUrl, u.nick AS organizer,
-         t.hidden_reason AS hiddenReason, t.discord_webhook IS NOT NULL AS discord, t.description, t.prizes, t.ends_at AS endsAt, t.finished_at AS finishedAt,
+         t.hidden_reason AS hiddenReason, t.discord_webhook IS NOT NULL AS discord, t.ranked, t.description, t.prizes, t.ends_at AS endsAt, t.finished_at AS finishedAt,
          (SELECT i.version FROM tournament_images i WHERE i.tournament_id = t.id) AS imageVersion
   FROM tournaments t JOIN users u ON u.id = t.owner_id`;
 
@@ -152,6 +153,7 @@ export function tournamentAccess(db: Db) {
       isOwner: row.ownerId === viewer?.id,
       checkInOpen: checkInOpen(row),
       hiddenReason: row.hiddenReason,
+      ranked: row.ranked === 1,
       streamUrl: row.streamUrl,
       discord: canManage && row.discord === 1,
       canJudge: canManage || isJudge,

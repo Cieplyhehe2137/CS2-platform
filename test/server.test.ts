@@ -12,6 +12,8 @@ import type { Config } from '../src/server/config.ts';
 import { createDb, migrate, rows, run, transaction } from '../src/server/db.ts';
 import type { Db } from '../src/server/db.ts';
 import { tournamentPage, withPreview } from '../src/server/page.ts';
+import type { PlayerProfile, RankingEntry, TeamProfile } from '../src/shared/ranking.ts';
+import type { PlayerStats } from '../src/shared/stats.ts';
 import { runTurn } from '../src/server/reminders.ts';
 import { withRcon } from '../src/server/rcon.ts';
 import { execFileSync } from 'node:child_process';
@@ -75,7 +77,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 14);
+    assert.equal((await migrate(url!)).length, 15);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -1233,7 +1235,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     const { owner, path } = await published();
     const team = await squad('Wilki');
     const id = idOf((await register(path, team)).body, team);
-    const shown = async () => (await call<Team>('', 'GET', `/teams/${team.teamId}`)).body.tournaments.map((entry) => entry.name);
+    const shown = async () => (await call<TeamProfile>('', 'GET', `/teams/${team.teamId}/profile`)).body.history.map((entry) => entry.name);
     assert.deepEqual(await shown(), []);
     await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
     assert.deepEqual(await shown(), ['Zimowy Puchar Łodzi']);
@@ -2108,7 +2110,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     const hide = (cookie: string, reason: unknown) => act(cookie, 'PUT', '/hidden', { reason });
     const image = (cookie = '') => fetch(base + imageUrl, { headers: { cookie } });
     const teamId = [...squads.values()][0]!.teamId;
-    const onTeam = async () => (await call<Team>('', 'GET', `/teams/${teamId}`)).body.tournaments.length;
+    const onTeam = async () => (await call<TeamProfile>('', 'GET', `/teams/${teamId}/profile`)).body.history.length;
     const listed = async (cookie = '') => (await call<TournamentSummary[]>(cookie, 'GET', '/tournaments')).body.map(({ isHidden }) => isHidden);
     assert.equal(await code(hide(owner.cookie, 'x')), '403 NOT_ADMIN');
     for (const reason of ['', undefined, 'x'.repeat(301)]) assert.equal(await code(hide(admin.cookie, reason)), '400 INVALID_INPUT');
@@ -2155,6 +2157,106 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.deepEqual([shown.name, shown.tag, shown.logoUrl], ['Ładna', 'LAD', null]);
     assert.deepEqual((await casesOf(admin.cookie)).log.map(({ action, subject }) => [action, subject]),
       [['team_logo', 'Ładna'], ['team_rename', 'Brzydka (TAG) → Ładna (LAD)']]);
+  });
+
+  const ranking = async (kind: 'teams' | 'players', period = 'year') =>
+    (await call<RankingEntry[]>('', 'GET', `/rankings/${kind}?period=${period}`)).body;
+  const playerOf = async (id: number) => (await call<PlayerProfile>('', 'GET', `/players/${id}`)).body;
+
+  test('ranking i profile: punkty po końcu turnieju, korekta i usunięcie konta', async () => {
+    const { own, squads, match } = await running(4, bracket(4));
+    const teamOf = (id: number | null) => squads.get(id!)!;
+    const { teamA, teamB } = await match('r1m1');
+    const [winner, loser] = [teamOf(teamA), teamOf(teamB)];
+    const profile = async (id: number) => (await call<TeamProfile>('', 'GET', `/teams/${id}/profile`)).body;
+    assert.deepEqual([await ranking('teams'), await ranking('players')], [[], []]);
+    await own('PUT', '/stages/1/matches/r1m1/result', maps('A'));
+    const early = await profile(winner.teamId);
+    assert.deepEqual([early.ranking, early.record, early.history[0]!.place], [null, { tournaments: 1, titles: 0, won: 1, lost: 0 }, null]);
+
+    await own('PUT', '/stages/1/matches/r1m2/result', { walkover: 'A' });
+    await own('PUT', '/stages/1/matches/r2m1/result', maps('A'));
+    const teams = await ranking('teams');
+    assert.deepEqual(teams.map(({ position, points, titles, won, lost }) => [position, points, titles, won, lost]), [[1, 40, 1, 2, 0], [2, 26, 0, 1, 1]]);
+    assert.equal(teams[0]!.id, winner.teamId);
+    const players = await ranking('players');
+    assert.deepEqual([players.length, players.filter(({ position }) => position === 1).length, players[5]!.position], [10, 5, 6]);
+    assert.deepEqual(new Set(players.slice(0, 5).map(({ id }) => id)), new Set(winner.ids));
+
+    const best = await profile(winner.teamId);
+    assert.deepEqual([best.ranking, best.matches.map(({ won, score }) => [won, score])], [{ position: 1, points: 40 }, [[true, [13, 7]], [true, [13, 7]]]]);
+    const worst = await profile(loser.teamId);
+    assert.deepEqual([worst.ranking, worst.history.map(({ place, points, teams: count }) => [place, points, count]), worst.matches[0]!.score, worst.matches[0]!.opponent!.id],
+      [null, [[{ from: 3, to: 4 }, 0, 4]], [7, 13], winner.teamId]);
+    const person = await playerOf(winner.ids[2]!);
+    assert.deepEqual([person.ranking, person.record.titles, person.history[0]!.team.id, person.teams[0]!.id, person.stats, 'isCaptain' in person.teams[0]!],
+      [{ position: 1, points: 40 }, 1, winner.teamId, winner.teamId, null, false]);
+
+    // Korekta finału od razu przestawia ranking.
+    await own('PUT', '/stages/1/matches/r2m1/result', maps('B'));
+    assert.deepEqual((await ranking('teams')).map(({ id, points }) => [id === winner.teamId, points]), [[false, 40], [true, 26]]);
+
+    const gone = await user('Team1-1');
+    assert.equal((await removeAccount(gone.cookie)).status, 204);
+    assert.equal(await code(call('', 'GET', `/players/${gone.id}`)), '404 NOT_FOUND');
+    assert.ok((await ranking('players')).every(({ id }) => id !== gone.id));
+    assert.equal(await code(call('', 'GET', '/teams/999999/profile')), '404 NOT_FOUND');
+    assert.equal(await code(call('', 'GET', '/rankings/teams?period=x')), '400 INVALID_INPUT');
+  });
+
+  test('ranking: bez rezerwowych, banów, starych, ukrytych i wyłączonych turniejów', async () => {
+    const admin = await administrator();
+    const { own, act, owner, squads, match } = await running(4, bracket(4));
+    for (const key of ['r1m1', 'r1m2', 'r2m1']) await own('PUT', `/stages/1/matches/${key}/result`, maps('A'));
+    const best = squads.get((await match('r2m1')).winner!)!;
+    const [reserve, banned] = [best.ids[1]!, best.ids[2]!];
+    await run(db, "UPDATE registration_players SET role = 'substitute' WHERE user_id = ?", [reserve]);
+    await run(db, "INSERT INTO bans (steam_id, reason) VALUES (?, 'x')", [await steamIdOf(banned)]);
+    const listed = (await ranking('players')).map(({ id }) => id);
+    assert.deepEqual([listed.length, listed.includes(reserve), listed.includes(banned)], [8, false, false]);
+    const spare = await playerOf(reserve);
+    assert.deepEqual([spare.ranking, spare.record.tournaments, spare.history.map(({ role, points }) => [role, points])], [null, 0, [['substitute', 0]]]);
+
+    await run(db, 'UPDATE tournaments SET finished_at = UTC_TIMESTAMP() - INTERVAL 13 MONTH');
+    assert.deepEqual([(await ranking('teams')).length, (await ranking('teams', 'all')).length], [0, 2]);
+    await run(db, 'UPDATE tournaments SET finished_at = UTC_TIMESTAMP()');
+
+    const rank = (cookie: string, ranked: unknown) => act(cookie, 'PUT', '/ranked', { ranked });
+    assert.equal(await code(rank(owner.cookie, false)), '403 NOT_ADMIN');
+    assert.equal(await code(rank(admin.cookie, 'nie')), '400 INVALID_INPUT');
+    for (let i = 0; i < 2; i++) assert.equal((await rank(admin.cookie, false)).body.ranked, false);
+    assert.deepEqual([await ranking('teams'), (await casesOf(admin.cookie)).log.map(({ action }) => action)], [[], ['tournament_unrank']]);
+    const { history } = await playerOf(best.id);
+    assert.deepEqual(history.map(({ ranked, points, place }) => [ranked, points, place]), [[false, 0, { from: 1, to: 1 }]]);
+    await rank(admin.cookie, true);
+    assert.equal((await ranking('teams')).length, 2);
+    await act(admin.cookie, 'PUT', '/hidden', { reason: 'x' });
+    assert.deepEqual([await ranking('teams'), (await playerOf(best.id)).history], [[], []]);
+  });
+
+  test('ranking statystyk: od trzech oficjalnych map', async () => {
+    const { own, state, squads } = await running(4, settings({ maxTeams: 4, stages: [{ format: 'groups', bestOf: 1, groups: 1, advance: 1 }] }));
+    const { matches } = (await state()).play[0]!;
+    const [stage] = await rows<{ id: number }>(db, 'SELECT id FROM stages');
+    const [teamId, { ids: [star, partner] }] = [...squads][0]!;
+    const line = (id: number, side: string, kills: number) => ({ id, side, rounds: 20, kills, deaths: 10, assists: 2, damage: kills * 90, headshots: 5, k2: 0, k3: 0, k4: 0, k5: 0 });
+    let games = 0;
+    for (const { key, teamA, teamB } of matches) {
+      await own('PUT', `/stages/1/matches/${key}/result`, maps('A'));
+      if (teamA !== teamId && teamB !== teamId) continue;
+      const side = teamA === teamId ? 'A' : 'B';
+      // Partner zagrał tylko dwie mapy, więc nie wchodzi do rankingu.
+      const players = [line(star!, side, 20), ...(games++ < 2 ? [line(partner!, side, 10)] : [])];
+      await run(db, `INSERT INTO map_stats (stage_id, match_key, map_index, team_a, team_b, map, score_a, score_b, players, rounds)
+        VALUES (?, ?, 0, ?, ?, 'Mirage', 13, 7, ?, '[]')`, [stage!.id, key, teamA, teamB, JSON.stringify(players)]);
+    }
+    const list = async () => (await call<PlayerStats[]>('', 'GET', '/rankings/stats')).body.map(({ id, maps: count, kills }) => [id, count, kills]);
+    assert.deepEqual(await list(), [[star, 3, 60]]);
+    const { stats, maps: played, record } = await playerOf(star!);
+    assert.deepEqual([stats!.kills, stats!.maps, played], [60, 3, [{ map: 'Mirage', won: record.won, lost: record.lost }]]);
+    // Mapa niezgodna z wynikiem przestaje się liczyć mimo pamiętanych wyników.
+    await run(db, 'UPDATE map_stats SET score_b = 8 LIMIT 1');
+    assert.deepEqual(await list(), []);
   });
 
   const WEBHOOK = `https://discord.com/api/webhooks/123456789012345678/${'aB-_'.repeat(17)}`;

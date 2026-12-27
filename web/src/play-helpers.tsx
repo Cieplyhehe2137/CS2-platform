@@ -1,4 +1,4 @@
-import { bracketRoundName, groupName, roundName } from '../../src/shared/play.ts';
+import { bracketRoundName, groupName, playOrder, roundName } from '../../src/shared/play.ts';
 import type { MatchView, StageView } from '../../src/shared/play.ts';
 import type { Tournament } from '../../src/shared/tournament.ts';
 import { MatchCard } from './MatchCard.tsx';
@@ -27,17 +27,9 @@ export const allMatches = (tournament: Tournament): StageMatch[] =>
 
 export const isOpen = ({ match }: StageMatch) => match.status === 'ready' || match.status === 'live';
 
-/** Kolejność grania w fazie. W Double Elimination obie drabinki idą równolegle. */
-export function orderOf({ bracket, round }: MatchView): number {
-  if (bracket === 'final') return Infinity;
-  if (bracket === 'lower') return round + 1;
-  return bracket === 'upper' ? Math.max(1, 2 * round - 2) : round;
-}
-
 /** Od najwcześniejszych rund. */
 export function byRound(a: StageMatch, b: StageMatch): number {
-  const [first, second] = [orderOf(a.match), orderOf(b.match)];
-  return a.stage.position - b.stage.position || (first === second ? 0 : first - second);
+  return a.stage.position - b.stage.position || playOrder(a.match) - playOrder(b.match);
 }
 
 /** Z terminem najpierw, od najwcześniejszego; reszta w kolejności rund. */

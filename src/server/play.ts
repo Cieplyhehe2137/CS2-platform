@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { DELETED_NICK } from '../shared/api.ts';
 import type { Request } from 'express';
 import { arrangeTeams, createNextStage, isBracket, publishSwissRound, winningSide } from '../engine/index.ts';
 import type { MapScore, Match, MatchResult, Pairing, Side } from '../engine/index.ts';
@@ -8,7 +9,6 @@ import { assertNotBanned } from './admin.ts';
 import type { AuditDetails } from './audit.ts';
 import { allowsTeamCount } from '../shared/tournament.ts';
 import type { Veto, VetoMove } from '../shared/veto.ts';
-import { DELETED_NICK } from './account.ts';
 import { currentUser } from './auth.ts';
 import { fromJson, rows, run } from './db.ts';
 import type { Db } from './db.ts';

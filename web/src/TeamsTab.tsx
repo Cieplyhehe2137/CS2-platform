@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Registration, Tournament } from '../../src/shared/tournament.ts';
+import { PlayerLink } from './PlayerLink.tsx';
 import { Avatar } from './session.tsx';
 
 export function TeamRow({ entry, seed, actions }: { entry: Registration; seed?: ReactNode; actions?: ReactNode }) {
@@ -38,7 +39,7 @@ export function TeamsTab({ tournament }: { tournament: Tournament }) {
             </div>
             {withdrawn && <p className="error small">Wycofana z turnieju</p>}
             <ul>
-              {players.map((player) => <li key={player.id}>{player.nick}{player.role === 'substitute' && ' (rezerwa)'}</li>)}
+              {players.map((player) => <li key={player.id}><PlayerLink id={player.id} nick={player.nick} />{player.role === 'substitute' && ' (rezerwa)'}</li>)}
             </ul>
           </li>
         ))}
