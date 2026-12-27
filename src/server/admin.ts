@@ -35,8 +35,10 @@ export async function assertNotBanned(db: Queryable, userIds: readonly number[])
 export async function requireOrganizer(db: Db, req: Request): Promise<void> {
   const user = await requireUser(db, req);
   if (user.isOrganizer || user.isAdmin) return;
-  const [owned] = await rows(db, 'SELECT id FROM tournaments WHERE owner_id = ? LIMIT 1', [user.id]);
-  if (!owned) throw new HttpError(403, 'NOT_ORGANIZER', 'Szukać mogą tylko organizatorzy.');
+  const [managed] = await rows(db, `
+    SELECT id FROM tournaments WHERE owner_id = ?
+    UNION ALL SELECT tournament_id FROM tournament_co_organizers WHERE user_id = ? LIMIT 1`, [user.id, user.id]);
+  if (!managed) throw new HttpError(403, 'NOT_ORGANIZER', 'Szukać mogą tylko organizatorzy.');
 }
 
 export function queryParam(req: Request, max: number): string {

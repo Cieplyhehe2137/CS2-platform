@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MAX_ANNOUNCEMENT, MAX_ANNOUNCEMENTS, MAX_JUDGES } from '../shared/tournament.ts';
+import { MAX_ANNOUNCEMENT, MAX_ANNOUNCEMENTS, MAX_CO_ORGANIZERS, MAX_JUDGES } from '../shared/tournament.ts';
 import type { MemberRole } from '../shared/api.ts';
 import { assertNotBanned } from './admin.ts';
 import { audit } from './audit.ts';
@@ -8,7 +8,7 @@ import type { Db, Queryable } from './db.ts';
 import { HttpError, idParam, streamField, textField } from './http.ts';
 import { invalid, tournamentAccess } from './tournament-access.ts';
 
-/** Narzędzia organizatora dostępne przed startem i w trakcie: sędziowie, ogłoszenia, awaryjna zmiana składu. */
+/** Narzędzia organizatora dostępne przed startem i w trakcie: współorganizatorzy, sędziowie, ogłoszenia, awaryjna zmiana składu. */
 export function staffRouter(db: Db): Router {
   const router = Router();
   const { edit, findRegistration } = tournamentAccess(db);
@@ -20,8 +20,8 @@ export function staffRouter(db: Db): Router {
 
   router.put('/tournaments/:slug/judges/:userId', async (req, res) => {
     const judge = idParam(req, 'userId');
-    res.json(await edit(req, 'owner', async (tx, { id }, user) => {
-      if (judge === user.id) throw invalid('Jako organizator możesz już wszystko to, co sędzia.');
+    res.json(await edit(req, 'organizer', async (tx, { id, organizerIds }, user) => {
+      if (organizerIds.includes(judge)) throw invalid('Organizator może już wszystko to, co sędzia.');
       await assertAccount(tx, judge);
       const judges = await rows<{ userId: number }>(tx,
         'SELECT user_id AS userId FROM tournament_judges WHERE tournament_id = ?', [id]);
@@ -34,16 +34,41 @@ export function staffRouter(db: Db): Router {
 
   router.delete('/tournaments/:slug/judges/:userId', async (req, res) => {
     const judge = idParam(req, 'userId');
-    res.json(await edit(req, 'owner', async (tx, { id }, user) => {
+    res.json(await edit(req, 'organizer', async (tx, { id }, user) => {
       const { affectedRows } = await run(tx,
         'DELETE FROM tournament_judges WHERE tournament_id = ? AND user_id = ?', [id, judge]);
       if (affectedRows > 0) await audit(tx, id, user.id, 'judge_remove', { playerIds: [judge] });
     }, 'any'));
   });
 
+  router.put('/tournaments/:slug/co-organizers/:userId', async (req, res) => {
+    const added = idParam(req, 'userId');
+    res.json(await edit(req, 'owner', async (tx, { id, ownerId, organizerIds }, user) => {
+      if (added === ownerId) throw invalid('To Ty prowadzisz ten turniej.');
+      if (organizerIds.includes(added)) return;
+      await assertAccount(tx, added);
+      if (organizerIds.length > MAX_CO_ORGANIZERS) {
+        throw new HttpError(409, 'TOO_MANY_ORGANIZERS', `Turniej może mieć najwyżej ${MAX_CO_ORGANIZERS} współorganizatorów.`);
+      }
+      await run(tx, 'INSERT INTO tournament_co_organizers (tournament_id, user_id) VALUES (?, ?)', [id, added]);
+      // Może teraz więcej niż sędzia, więc druga rola tylko by myliła.
+      await run(tx, 'DELETE FROM tournament_judges WHERE tournament_id = ? AND user_id = ?', [id, added]);
+      await audit(tx, id, user.id, 'organizer_add', { playerIds: [added] });
+    }, 'any'));
+  });
+
+  router.delete('/tournaments/:slug/co-organizers/:userId', async (req, res) => {
+    const removed = idParam(req, 'userId');
+    res.json(await edit(req, 'owner', async (tx, { id }, user) => {
+      const { affectedRows } = await run(tx,
+        'DELETE FROM tournament_co_organizers WHERE tournament_id = ? AND user_id = ?', [id, removed]);
+      if (affectedRows > 0) await audit(tx, id, user.id, 'organizer_remove', { playerIds: [removed] });
+    }, 'any'));
+  });
+
   router.put('/tournaments/:slug/stream', async (req, res) => {
     const url = streamField(req);
-    res.json(await edit(req, 'owner', async (tx, { id }) => {
+    res.json(await edit(req, 'organizer', async (tx, { id }) => {
       await run(tx, 'UPDATE tournaments SET stream_url = ? WHERE id = ?', [url, id]);
     }, 'any'));
   });
@@ -51,7 +76,7 @@ export function staffRouter(db: Db): Router {
   router.post('/tournaments/:slug/announcements', async (req, res) => {
     const text = textField(req, 'text');
     if (!text || text.length > MAX_ANNOUNCEMENT) throw invalid(`Ogłoszenie może mieć od 1 do ${MAX_ANNOUNCEMENT} znaków.`);
-    res.status(201).json(await edit(req, 'owner', async (tx, { id }) => {
+    res.status(201).json(await edit(req, 'organizer', async (tx, { id }) => {
       const existing = await rows(tx, 'SELECT id FROM announcements WHERE tournament_id = ?', [id]);
       if (existing.length >= MAX_ANNOUNCEMENTS) {
         throw new HttpError(409, 'TOO_MANY_ANNOUNCEMENTS', `Turniej może mieć najwyżej ${MAX_ANNOUNCEMENTS} ogłoszeń. Usuń któreś stare.`);
@@ -62,7 +87,7 @@ export function staffRouter(db: Db): Router {
 
   router.delete('/tournaments/:slug/announcements/:announcementId', async (req, res) => {
     const announcement = idParam(req, 'announcementId');
-    res.json(await edit(req, 'owner', async (tx, { id }) => {
+    res.json(await edit(req, 'organizer', async (tx, { id }) => {
       await run(tx, 'DELETE FROM announcements WHERE id = ? AND tournament_id = ?', [announcement, id]);
     }, 'any'));
   });
@@ -74,7 +99,7 @@ export function staffRouter(db: Db): Router {
     if (typeof replacement !== 'number' || !Number.isInteger(replacement) || replacement === leaving) {
       throw invalid('Wybierz gracza, który wchodzi do składu.');
     }
-    res.json(await edit(req, 'owner', async (tx, tournament, user) => {
+    res.json(await edit(req, 'organizer', async (tx, tournament, user) => {
       const registration = await findRegistration(tx, req, tournament.id);
       if (tournament.status === 'finished') throw new HttpError(409, 'FINISHED', 'Turniej już się zakończył.');
       if (registration.status !== 'accepted') throw new HttpError(409, 'NOT_ACCEPTED', 'Ta drużyna nie jest przyjęta do turnieju.');

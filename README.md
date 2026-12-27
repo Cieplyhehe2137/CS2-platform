@@ -50,6 +50,9 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
   `npm run organizer -- <SteamID64>` daje samą rolę organizatora.
 - Ban jest przypisany do SteamID, więc przeżywa usunięcie konta. Blokuje zgłoszenie drużyny,
   jej przyjęcie i start turnieju, ale nie przerywa trwającego.
+- Właściciel turnieju dodaje współorganizatorów. Mogą w nim wszystko to, co on, także
+  rozstrzygać własne mecze, ale nie usuną turnieju ani nie zmienią tej listy. Nie potrzebują
+  roli organizatora na stronie i nie dostają przez to prawa do tworzenia turniejów.
 - Organizator dodaje do turnieju sędziów. Sędzia wpisuje wyniki, rozstrzyga spory, cofa veto
   i ustala terminy, ale nie w meczach drużyny, w której gra lub której jest kapitanem.
 

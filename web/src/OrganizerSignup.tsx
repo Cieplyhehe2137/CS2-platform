@@ -62,7 +62,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
   return (
     <section>
       <h2>Panel organizatora</h2>
-      {tournament.status === 'draft' && <p className="muted">Ten szkic widzisz tylko Ty. {tournament.inviteOnly ? 'Po publikacji zaprosisz drużyny.' : 'Publikacja otwiera zapisy.'}</p>}
+      {tournament.status === 'draft' && <p className="muted">Ten szkic widzą tylko organizatorzy. {tournament.inviteOnly ? 'Po publikacji zaprosisz drużyny.' : 'Publikacja otwiera zapisy.'}</p>}
       {tournament.status === 'published' && !tournament.registrationOpen && (
         rightCount
           ? <p>{tournament.inviteOnly ? 'Liczba drużyn pasuje do formatu.' : 'Zapisy są zamknięte, a liczba drużyn pasuje do formatu.'}</p>
@@ -81,7 +81,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
           <button className="quiet" disabled={busy} onClick={() => window.confirm('Zamknąć zapisy teraz?') && change('POST', '/close-registration')}>Zamknij zapisy</button>
         )}
         <button className="quiet" onClick={() => setEditing(!editing)}>{editing ? 'Anuluj zmiany' : 'Zmień ustawienia'}</button>
-        <button className="quiet danger" onClick={remove}>Usuń turniej</button>
+        {tournament.isOwner && <button className="quiet danger" onClick={remove}>Usuń turniej</button>}
       </div>
       {editing && <TournamentForm tournament={tournament} onSaved={(saved) => { setTournament(saved); setEditing(false); }} />}
       {tournament.status === 'published' && <InviteTools tournament={tournament} busy={busy} change={change} />}

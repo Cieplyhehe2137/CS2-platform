@@ -37,7 +37,7 @@ export function invitesRouter(db: Db): Router {
 
   router.post('/tournaments/:slug/teams', async (req, res) => {
     const teamId = teamIdField(req);
-    res.status(201).json(await edit(req, 'owner', async (tx, tournament) => {
+    res.status(201).json(await edit(req, 'organizer', async (tx, tournament) => {
       assertPublished(tournament);
       await admitTeam(tx, tournament, teamId);
     }));
@@ -46,7 +46,7 @@ export function invitesRouter(db: Db): Router {
   router.post('/tournaments/:slug/invites', async (req, res) => {
     const note = textField(req, 'note');
     if (note.length > MAX_NOTE) throw invalid(`Podpis zaproszenia może mieć najwyżej ${MAX_NOTE} znaków.`);
-    res.status(201).json(await edit(req, 'owner', async (tx, tournament) => {
+    res.status(201).json(await edit(req, 'organizer', async (tx, tournament) => {
       assertPublished(tournament);
       const existing = await rows(tx, 'SELECT id FROM tournament_invites WHERE tournament_id = ?', [tournament.id]);
       if (existing.length >= MAX_INVITES) {
@@ -59,7 +59,7 @@ export function invitesRouter(db: Db): Router {
 
   router.delete('/tournaments/:slug/invites/:inviteId', async (req, res) => {
     const invite = idParam(req, 'inviteId');
-    res.json(await edit(req, 'owner', async (tx, { id }) => {
+    res.json(await edit(req, 'organizer', async (tx, { id }) => {
       await run(tx, 'DELETE FROM tournament_invites WHERE id = ? AND tournament_id = ?', [invite, id]);
     }));
   });

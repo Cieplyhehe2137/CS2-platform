@@ -51,7 +51,7 @@ export function playRouter(db: Db): Router {
   const { play, onMatch, isJudge, log } = matchAccess(db);
 
   router.post('/tournaments/:slug/start', async (req, res) => {
-    res.json(await play(req, 'owner', async (tx, tournament, user) => {
+    res.json(await play(req, 'organizer', async (tx, tournament, user) => {
       if (tournament.status !== 'published') {
         throw new HttpError(409, 'NOT_PUBLISHED', 'Najpierw opublikuj turniej.');
       }
@@ -81,7 +81,7 @@ export function playRouter(db: Db): Router {
       Array.isArray(pair) && pair.length === 2 && pair.every(Number.isInteger);
     if (!Array.isArray(pairs) || !pairs.every(isPair)) throw invalid('Nieprawidłowa lista par.');
     const scheduledAt = req.body.scheduledAt == null ? null : dateValue(req.body.scheduledAt);
-    res.json(await play(req, 'owner', async (tx, tournament, user) => {
+    res.json(await play(req, 'organizer', async (tx, tournament, user) => {
       const stages = await loadStages(tx, tournament.id);
       const stage = stages.findLast((candidate) => candidate.state !== null);
       if (stage?.state?.format !== 'swiss') throw new HttpError(409, 'NOT_SWISS', 'Nie trwa teraz faza Swiss.');
@@ -102,7 +102,7 @@ export function playRouter(db: Db): Router {
   router.post('/tournaments/:slug/next-stage', async (req, res) => {
     const order: unknown = req.body?.registrationIds;
     if (!Array.isArray(order) || !order.every(Number.isInteger)) throw invalid('Nieprawidłowa kolejność drużyn.');
-    res.json(await play(req, 'owner', async (tx, tournament, user) => {
+    res.json(await play(req, 'organizer', async (tx, tournament, user) => {
       const stages = await loadStages(tx, tournament.id);
       const index = stages.findLastIndex((stage) => stage.state !== null);
       const current = stages[index]?.state;
@@ -119,7 +119,7 @@ export function playRouter(db: Db): Router {
   router.put('/tournaments/:slug/registrations/:registrationId/withdrawal', async (req, res) => {
     const withdrawn: unknown = req.body?.withdrawn;
     if (typeof withdrawn !== 'boolean') throw invalid('Nieznana decyzja.');
-    res.json(await play(req, 'owner', async (tx, tournament, user) => {
+    res.json(await play(req, 'organizer', async (tx, tournament, user) => {
       const registration = await findRegistration(tx, req, tournament.id);
       const stages = await loadStages(tx, tournament.id);
       const stage = stages.findLast((candidate) => candidate.state !== null)!;
@@ -331,7 +331,7 @@ export function playRouter(db: Db): Router {
   router.get('/tournaments/:slug/history', async (req, res) => {
     const user = await currentUser(db, req);
     const tournament = await find(db, slugParam(req), user);
-    if (!user || (tournament.ownerId !== user.id && !await isJudge(db, tournament.id, user.id))) {
+    if (!user || (!tournament.organizerIds.includes(user.id) && !await isJudge(db, tournament.id, user.id))) {
       throw new HttpError(403, 'NOT_JUDGE', 'Historię widzą tylko organizator i sędziowie tego turnieju.');
     }
     const found = await rows<{ id: number; actor: string; action: string; details: AuditDetails; createdAt: Date }>(db, `

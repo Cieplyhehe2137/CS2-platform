@@ -20,12 +20,12 @@ export function PrivacyPage() {
         <li><strong>Ze Steama:</strong> SteamID, nick i adres avatara. Nie dostajemy Twojego hasła ani adresu e-mail.</li>
         <li><strong>Z gry w turniejach:</strong> drużyny, role, składy, zgłoszone wyniki, uwagi w sporach, wezwania sędziego i historię decyzji, w tym wiadomości sędziego na czat gry.</li>
         <li><strong>Od Ciebie:</strong> nazwę, tag i logo drużyny, a od organizatora także opis turnieju i podpisy zaproszeń.</li>
-        <li><strong>Od administracji:</strong> role organizatora i sędziego oraz bany: SteamID, powód i termin końca. Ban może też objąć osobę, która nie ma tu konta.</li>
+        <li><strong>Od administracji:</strong> role organizatora, współorganizatora i sędziego (rola w turnieju jest publiczna) oraz bany: SteamID, powód i termin końca. Ban może też objąć osobę, która nie ma tu konta.</li>
         <li><strong>Technicznie:</strong> datę założenia konta i skrót identyfikatora sesji. Wybór jasnego lub ciemnego motywu zostaje tylko w Twojej przeglądarce. Serwer hostingu może też zapisywać adresy IP w swoich logach.</li>
       </ul>
 
       <h2>Co widzą inni</h2>
-      <p>Każdy, także bez logowania, widzi Twój nick, avatar, link do profilu Steam, drużyny, składy i wyniki meczów. Uwagi w sporach i treść wezwań sędziego widzą tylko kapitanowie obu drużyn, organizator i sędziowie turnieju. Historię zmian widzą organizator i sędziowie. Informację, że gracz ma bana, zobaczy też kapitan zgłaszający go do turnieju, ale powód zna tylko gracz i administrator strony.</p>
+      <p>Każdy, także bez logowania, widzi Twój nick, avatar, link do profilu Steam, drużyny, składy i wyniki meczów. Uwagi w sporach i treść wezwań sędziego widzą tylko kapitanowie obu drużyn, organizatorzy i sędziowie turnieju. Historię zmian widzą organizatorzy i sędziowie. Informację, że gracz ma bana, zobaczy też kapitan zgłaszający go do turnieju, ale powód zna tylko gracz i administrator strony.</p>
 
       <h2>Po co i na jakiej podstawie</h2>
       <ul>
@@ -37,7 +37,7 @@ export function PrivacyPage() {
       <h2>Kto jeszcze ma do nich dostęp</h2>
       <ul>
         <li>Hosting: <Detail of="hosting" missing="nazwa firmy hostingowej" />.</li>
-        <li>Serwer CS2, na którym grasz mecz: dostaje od nas SteamID graczy obu drużyn, organizatora i sędziów, żeby wpuścić właściwe osoby. Odsyła nam wynik i statystyki graczy (np. zabójstwa, śmierci i obrażenia), które pokazujemy publicznie.</li>
+        <li>Serwer CS2, na którym grasz mecz: dostaje od nas SteamID graczy obu drużyn, organizatorów i sędziów, żeby wpuścić właściwe osoby. Odsyła nam wynik i statystyki graczy (np. zabójstwa, śmierci i obrażenia), które pokazujemy publicznie.</li>
         <li>Valve (Steam): logowanie odbywa się na stronie Steam, a avatary wczytują się z jego serwerów. Valve dostaje wtedy Twój adres IP. To firma z USA, z <a href="https://store.steampowered.com/privacy_agreement/" target="_blank" rel="noreferrer">własną polityką prywatności</a>.</li>
       </ul>
 

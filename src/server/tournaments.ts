@@ -12,7 +12,7 @@ import { isDuplicate, rows, run, transaction } from './db.ts';
 import type { Db } from './db.ts';
 import { dateValue, HttpError, textField, titleField } from './http.ts';
 import { accept, copyRoster } from './registrations.ts';
-import { checkInOpen, invalid, SELECT_TOURNAMENT, slugParam, summary, tournamentAccess } from './tournament-access.ts';
+import { checkInOpen, invalid, notOwner, SELECT_TOURNAMENT, slugParam, summary, tournamentAccess } from './tournament-access.ts';
 import type { TournamentRow } from './tournament-access.ts';
 
 const MAX_RULES = 10_000;
@@ -107,8 +107,10 @@ export function tournamentsRouter(db: Db): Router {
   router.get('/tournaments', async (req, res) => {
     const viewer = await currentUser(db, req);
     const found = await rows<TournamentRow>(db, `${SELECT_TOURNAMENT}
-      WHERE t.status <> 'draft' OR t.owner_id = ? ORDER BY t.starts_at DESC, t.id DESC LIMIT 100`,
-    [viewer?.id ?? 0]);
+      WHERE t.status <> 'draft' OR t.owner_id = ?
+        OR t.id IN (SELECT tournament_id FROM tournament_co_organizers WHERE user_id = ?)
+      ORDER BY t.starts_at DESC, t.id DESC LIMIT 100`,
+    [viewer?.id ?? 0, viewer?.id ?? 0]);
     res.json(found.map(summary));
   });
 
@@ -139,7 +141,7 @@ export function tournamentsRouter(db: Db): Router {
   });
 
   router.put('/tournaments/:slug', async (req, res) => {
-    res.json(await edit(req, 'owner', async (tx, { id, acceptedTeams, startsAt }) => {
+    res.json(await edit(req, 'organizer', async (tx, { id, acceptedTeams, startsAt }) => {
       const values = settings(req);
       if (values.maxTeams < acceptedTeams) {
         throw new HttpError(409, 'TOO_MANY_ACCEPTED', `Przyjęto już ${acceptedTeams} drużyn, więc limit nie może być niższy.`);
@@ -159,9 +161,7 @@ export function tournamentsRouter(db: Db): Router {
     const user = await requireUser(db, req);
     const slug = slugParam(req);
     const { ownerId } = await find(db, slug, user);
-    if (ownerId !== user.id) {
-      throw new HttpError(403, 'NOT_OWNER', 'Tylko organizator tego turnieju może to zrobić.');
-    }
+    if (ownerId !== user.id) throw notOwner();
     const { affectedRows } = await run(db,
       "DELETE FROM tournaments WHERE slug = ? AND status IN ('draft', 'published')", [slug]);
     if (affectedRows === 0) throw new HttpError(409, 'ALREADY_STARTED', 'Turniej już wystartował.');
@@ -169,7 +169,7 @@ export function tournamentsRouter(db: Db): Router {
   });
 
   router.post('/tournaments/:slug/publish', async (req, res) => {
-    res.json(await edit(req, 'owner', async (tx, { id, status, inviteOnly, registrationEndsAt }) => {
+    res.json(await edit(req, 'organizer', async (tx, { id, status, inviteOnly, registrationEndsAt }) => {
       if (status === 'published') return;
       if (!inviteOnly && registrationEndsAt.getTime() <= Date.now()) {
         throw new HttpError(409, 'DEADLINE_PASSED', 'Termin zapisów już minął. Ustaw późniejszy.');
@@ -180,7 +180,7 @@ export function tournamentsRouter(db: Db): Router {
 
   // Ponowne otwarcie to po prostu późniejszy termin w ustawieniach.
   router.post('/tournaments/:slug/close-registration', async (req, res) => {
-    res.json(await edit(req, 'owner', async (tx, { id, registrationOpen }) => {
+    res.json(await edit(req, 'organizer', async (tx, { id, registrationOpen }) => {
       if (!registrationOpen) throw new HttpError(409, 'REGISTRATION_CLOSED', 'Zapisy nie są otwarte.');
       await run(tx, 'UPDATE tournaments SET registration_ends_at = UTC_TIMESTAMP() WHERE id = ?', [id]);
     }));
@@ -234,7 +234,7 @@ export function tournamentsRouter(db: Db): Router {
   router.put('/tournaments/:slug/registrations/:registrationId/status', async (req, res) => {
     const status: unknown = req.body?.status;
     if (status !== 'accepted' && status !== 'rejected') throw invalid('Nieznana decyzja.');
-    res.json(await edit(req, 'owner', async (tx, tournament) => {
+    res.json(await edit(req, 'organizer', async (tx, tournament) => {
       const registration = await findRegistration(tx, req, tournament.id);
       if (registration.status === status) return;
       if (status === 'rejected') {
@@ -253,7 +253,7 @@ export function tournamentsRouter(db: Db): Router {
     if (typeof checkedIn !== 'boolean') throw invalid('Nieznana decyzja.');
     res.json(await edit(req, 'anyone', async (tx, tournament, user) => {
       const registration = await findRegistration(tx, req, tournament.id);
-      if (tournament.ownerId !== user.id) {
+      if (!tournament.organizerIds.includes(user.id)) {
         requireCaptain(registration.captainId, user);
         if (!checkInOpen(tournament)) {
           throw new HttpError(409, 'CHECK_IN_CLOSED', 'Obecność można potwierdzić dopiero tuż przed startem.');
@@ -268,7 +268,7 @@ export function tournamentsRouter(db: Db): Router {
 
   router.put('/tournaments/:slug/seeds', async (req, res) => {
     const order: unknown = req.body?.registrationIds;
-    res.json(await edit(req, 'owner', async (tx, { id }) => {
+    res.json(await edit(req, 'organizer', async (tx, { id }) => {
       const accepted = await rows<{ id: number }>(tx,
         "SELECT id FROM registrations WHERE tournament_id = ? AND status = 'accepted'", [id]);
       const expected = new Set(accepted.map((registration) => registration.id));

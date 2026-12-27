@@ -111,8 +111,8 @@ export function matchAccess(db: Db) {
 
   const onMatch = (req: Request, access: 'judge' | 'anyone', work: (context: MatchContext) => Promise<void>) =>
     play(req, 'anyone', async (tx, tournament, user) => {
-      const isOwner = tournament.ownerId === user.id;
-      const judge = isOwner || await isJudge(tx, tournament.id, user.id);
+      const isOrganizer = tournament.organizerIds.includes(user.id);
+      const judge = isOrganizer || await isJudge(tx, tournament.id, user.id);
       if (access === 'judge' && !judge) {
         throw new HttpError(403, 'NOT_JUDGE', 'Mogą to zrobić tylko organizator i sędziowie tego turnieju.');
       }
@@ -121,7 +121,7 @@ export function matchAccess(db: Db) {
       const state = stage?.state;
       const match = state && matchesOf(state).find((candidate) => candidate.id === req.params.key);
       if (!stage || !state || !match) throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiego meczu.');
-      const canJudge = isOwner || (judge && !await playsIn(tx, match, user.id));
+      const canJudge = isOrganizer || (judge && !await playsIn(tx, match, user.id));
       if (access === 'judge' && !canJudge) {
         throw new HttpError(403, 'OWN_MATCH', 'Nie możesz sędziować meczu swojej drużyny.');
       }
