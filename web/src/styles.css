@@ -309,6 +309,8 @@ details.match:hover { border-color: var(--line-strong); }
 .match.attention { border-color: var(--accent-line); box-shadow: 0 4px 20px var(--accent-glow); }
 .map-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .map-row input[type="number"] { width: 64px; }
+.proposal { display: grid; gap: 10px; justify-items: start; }
+.proposal p { margin: 0; }
 .pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; }
 
 /* Otwarty mecz, w którym jest coś do zrobienia, zajmuje całą szerokość. Kolumny same schodzą pod siebie. */

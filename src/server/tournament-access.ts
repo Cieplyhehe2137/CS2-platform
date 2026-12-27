@@ -25,6 +25,7 @@ export interface TournamentRow {
   registrationEndsAt: Date;
   startsAt: Date;
   inviteOnly: number;
+  captainDates: number;
   registrationOpen: number;
   acceptedTeams: number;
   organizer: string;
@@ -38,7 +39,7 @@ export type ManagedTournament = TournamentRow & { organizerIds: number[] };
 export const SELECT_TOURNAMENT = `
   SELECT t.id, t.owner_id AS ownerId, t.slug, t.name, t.rules, t.status, t.max_teams AS maxTeams,
          t.registration_ends_at AS registrationEndsAt, t.starts_at AS startsAt,
-         t.invite_only AS inviteOnly,
+         t.invite_only AS inviteOnly, t.captain_dates AS captainDates,
          t.status = 'published' AND NOT t.invite_only AND t.registration_ends_at > UTC_TIMESTAMP() AS registrationOpen,
          (SELECT COUNT(*) FROM registrations r
           WHERE r.tournament_id = t.id AND r.status = 'accepted') AS acceptedTeams,
@@ -118,6 +119,7 @@ export function tournamentAccess(db: Db) {
       .map(({ id }) => String(id)));
     const play = await playView(db, stages, row.mapPool, {
       canManage,
+      captainDates: row.captainDates === 1,
       viewerId: viewer?.id ?? null,
       captains: new Map(registrations.map(({ id, teamId }) => [id, captainOf(teamId)])),
       isJudge,
@@ -139,6 +141,7 @@ export function tournamentAccess(db: Db) {
       invites,
       announcements: announcements.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
       mapPool: row.mapPool,
+      captainDates: row.captainDates === 1,
       stages: stages.map((stage) => stage.config),
       ...play.view,
       registrations: registrations.flatMap(({ id, teamId, status, checkedInAt }): Registration[] => {

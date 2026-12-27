@@ -25,6 +25,8 @@ export interface TournamentSettings {
   maxTeams: number;
   /** Drużyny nie zgłaszają się same, a termin zapisów nie ma znaczenia. */
   inviteOnly: boolean;
+  /** Kapitanowie mogą sami umówić się na termin meczu. */
+  captainDates: boolean;
   registrationEndsAt: string;
   startsAt: string;
   stages: StageConfig[];
@@ -61,6 +63,7 @@ export interface Tournament extends TournamentSummary {
   rules: string;
   stages: StageConfig[];
   mapPool: string[] | null;
+  captainDates: boolean;
   /** Właściciel: ten, kto utworzył turniej. */
   organizer: string;
   coOrganizers: Pick<Person, 'id' | 'nick' | 'avatar'>[];

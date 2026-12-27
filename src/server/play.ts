@@ -13,7 +13,7 @@ import { currentUser } from './auth.ts';
 import { fromJson, rows, run } from './db.ts';
 import type { Db } from './db.ts';
 import { dateValue, HttpError, streamField, textField } from './http.ts';
-import { clearReady, MATCH, matchAccess, saveRoom, teamNames } from './match-access.ts';
+import { clearReady, MATCH, matchAccess, saveRoom, setSchedule, teamNames } from './match-access.ts';
 import type { MatchContext } from './match-access.ts';
 import { createStage, loadGames, loadStages, matchesOf, saveState, vetoOf, withdrawIn } from './play-state.ts';
 import type { OpenReport } from './play-state.ts';
@@ -265,14 +265,74 @@ export function playRouter(db: Db): Router {
 
   router.put(`${MATCH}/schedule`, async (req, res) => {
     const scheduledAt = req.body?.scheduledAt === null ? null : dateValue(req.body?.scheduledAt);
-    res.json(await onMatch(req, 'judge', async ({ tx, stage, match }) => {
-      if (scheduledAt) {
-        await run(tx, 'REPLACE INTO match_schedule (stage_id, match_key, scheduled_at) VALUES (?, ?, ?)',
-          [stage.id, match.id, scheduledAt]);
-      } else {
-        await run(tx, 'DELETE FROM match_schedule WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
-      }
+    res.json(await onMatch(req, 'judge', async ({ tx, stage, match, log: record }) => {
+      await setSchedule(tx, stage, match, scheduledAt);
+      await record('date_set', { scheduledAt: scheduledAt?.toISOString() ?? null });
     }));
+  });
+
+  /** Kapitanowie umawiają się tylko na mecz, który jeszcze nie ruszył, i tylko gdy organizator im na to pozwolił. */
+  async function proposingSide({ match, captainDates, mySide }: MatchContext): Promise<Side> {
+    const side = await mySide();
+    if (!captainDates) throw new HttpError(403, 'DATES_BY_ORGANIZER', 'W tym turnieju terminy ustala organizator.');
+    if (match.status !== 'ready') throw new HttpError(409, 'INVALID_STATE', 'Ten mecz już ruszył albo jeszcze nie może się zacząć.');
+    return side;
+  }
+  const assertFuture = (date: Date) => {
+    if (date.getTime() <= Date.now()) throw new HttpError(409, 'DATE_PASSED', 'Ten termin już minął. Zaproponujcie późniejszy.');
+  };
+
+  // Nowa propozycja zastępuje poprzednią, także rywala: tak odpowiada się innym terminem.
+  router.put(`${MATCH}/proposal`, async (req, res) => {
+    const scheduledAt = dateValue(req.body?.scheduledAt);
+    res.json(await onMatch(req, 'anyone', async (context) => {
+      const side = await proposingSide(context);
+      assertFuture(scheduledAt);
+      await saveRoom(context, { proposal_side: side, proposal_at: scheduledAt });
+    }));
+  });
+
+  router.delete(`${MATCH}/proposal`, async (req, res) => {
+    res.json(await onMatch(req, 'anyone', async (context) => {
+      const side = await proposingSide(context);
+      if (context.room?.proposalSide !== side) throw new HttpError(409, 'PROPOSAL_OUTDATED', 'Tej propozycji już nie ma. Sprawdź, co się zmieniło.');
+      await saveRoom(context, { proposal_side: null, proposal_at: null });
+    }));
+  });
+
+  // `scheduledAt` to termin, który widział kapitan. Chroni przed przyjęciem innego, niż myśli.
+  router.post(`${MATCH}/proposal/accept`, async (req, res) => {
+    const seen = dateValue(req.body?.scheduledAt);
+    res.json(await onMatch(req, 'anyone', async (context) => {
+      const { tx, stage, match, room } = context;
+      const side = await proposingSide(context);
+      if (!room?.proposalAt || room.proposalAt.getTime() !== seen.getTime()) {
+        throw new HttpError(409, 'PROPOSAL_OUTDATED', 'Propozycja się zmieniła. Sprawdź nowy termin.');
+      }
+      if (room.proposalSide === side) throw new HttpError(403, 'OWN_PROPOSAL', 'Na propozycję musi odpowiedzieć kapitan rywali.');
+      assertFuture(room.proposalAt);
+      await setSchedule(tx, stage, match, room.proposalAt);
+      await context.log('date_agreed', { scheduledAt: room.proposalAt.toISOString() });
+    }));
+  });
+
+  // Jeden termin dla wielu meczów naraz, np. całej kolejki.
+  router.put('/tournaments/:slug/stages/:stage/schedule', async (req, res) => {
+    const keys: unknown = req.body?.matches;
+    if (!Array.isArray(keys) || keys.length === 0) throw invalid('Wybierz mecze.');
+    const scheduledAt = dateValue(req.body.scheduledAt);
+    res.json(await play(req, 'organizer', async (tx, tournament, user) => {
+      const stage = (await loadStages(tx, tournament.id)).find(({ position }) => String(position) === req.params.stage);
+      const chosen = stage?.state ? matchesOf(stage.state).filter(({ id }) => keys.includes(id)) : [];
+      if (!stage || chosen.length !== new Set(keys).size) throw new HttpError(404, 'NOT_FOUND', 'Nie ma takiego meczu.');
+      if (chosen.some(({ status }) => status !== 'ready' && status !== 'waiting')) {
+        throw new HttpError(409, 'INVALID_STATE', 'Część tych meczów już ruszyła. Sprawdź listę i spróbuj jeszcze raz.');
+      }
+      for (const match of chosen) await setSchedule(tx, stage, match, scheduledAt);
+      await log(tx, tournament.id, user, 'dates_set', {
+        stage: stage.position, scheduledAt: scheduledAt.toISOString(), note: `meczów: ${chosen.length}`,
+      });
+    }, 'play'));
   });
 
   // Decyzja organizatora: wpisuje, rozstrzyga spór albo koryguje.

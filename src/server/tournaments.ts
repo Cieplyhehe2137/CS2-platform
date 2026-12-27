@@ -89,7 +89,9 @@ function settings(req: Request) {
   const mapPool = mapPoolField(req.body.mapPool);
   const inviteOnly: unknown = req.body.inviteOnly;
   if (typeof inviteOnly !== 'boolean') throw invalid('Wybierz, kto może się zgłosić.');
-  return { name, rules, stages, maxTeams, inviteOnly, registrationEndsAt, startsAt, mapPool: mapPool && JSON.stringify(mapPool) };
+  const captainDates: unknown = req.body.captainDates;
+  if (typeof captainDates !== 'boolean') throw invalid('Wybierz, kto ustala terminy meczów.');
+  return { name, rules, stages, maxTeams, inviteOnly, captainDates, registrationEndsAt, startsAt, mapPool: mapPool && JSON.stringify(mapPool) };
 }
 
 async function saveStages(tx: PoolConnection, tournamentId: number, stages: StageConfig[]) {
@@ -122,9 +124,9 @@ export function tournamentsRouter(db: Db): Router {
     const values = settings(req);
     const create = (slug: string) => transaction(db, async (tx) => {
       const { insertId } = await run(tx, `
-        INSERT INTO tournaments (owner_id, slug, name, rules, max_teams, invite_only, registration_ends_at, starts_at, map_pool)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [user.id, slug, values.name, values.rules, values.maxTeams, values.inviteOnly, values.registrationEndsAt, values.startsAt, values.mapPool]);
+        INSERT INTO tournaments (owner_id, slug, name, rules, max_teams, invite_only, captain_dates, registration_ends_at, starts_at, map_pool)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [user.id, slug, values.name, values.rules, values.maxTeams, values.inviteOnly, values.captainDates, values.registrationEndsAt, values.startsAt, values.mapPool]);
       await saveStages(tx, insertId, values.stages);
       return slug;
     });
@@ -146,9 +148,9 @@ export function tournamentsRouter(db: Db): Router {
       if (values.maxTeams < acceptedTeams) {
         throw new HttpError(409, 'TOO_MANY_ACCEPTED', `Przyjęto już ${acceptedTeams} drużyn, więc limit nie może być niższy.`);
       }
-      await run(tx, `UPDATE tournaments SET name = ?, rules = ?, max_teams = ?, invite_only = ?,
+      await run(tx, `UPDATE tournaments SET name = ?, rules = ?, max_teams = ?, invite_only = ?, captain_dates = ?,
         registration_ends_at = ?, starts_at = ?, map_pool = ? WHERE id = ?`,
-      [values.name, values.rules, values.maxTeams, values.inviteOnly, values.registrationEndsAt, values.startsAt, values.mapPool, id]);
+      [values.name, values.rules, values.maxTeams, values.inviteOnly, values.captainDates, values.registrationEndsAt, values.startsAt, values.mapPool, id]);
       // Potwierdzenie dotyczyło starego terminu.
       if (values.startsAt.getTime() !== startsAt.getTime()) {
         await run(tx, 'UPDATE registrations SET checked_in_at = NULL WHERE tournament_id = ?', [id]);

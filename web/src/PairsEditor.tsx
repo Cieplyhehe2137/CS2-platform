@@ -46,7 +46,7 @@ export function PairsEditor({ tournament, arrangement, busy, change }: PlayProps
         ))}
       {changed && (
         <>
-          <p>Terminy meczów zostaną na swoich miejscach. Rozpoczęte veto, gotowość i dane serwera przepadną w meczach, w których zmienią się drużyny.</p>
+          <p>Terminy meczów zostaną na swoich miejscach. Rozpoczęte veto, gotowość, propozycje terminów i dane serwera przepadną w meczach, w których zmienią się drużyny.</p>
           <div className="row wrap">
             <button disabled={busy} onClick={() => change('PUT', '/arrangement', { stage, from: teams, to: order })}>Zapisz pary</button>
             <button className="quiet" disabled={busy} onClick={() => { setOrder(teams); setPicked(null); }}>Cofnij zmiany</button>

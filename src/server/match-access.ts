@@ -30,6 +30,7 @@ export interface MatchContext {
   tx: PoolConnection;
   user: User;
   tournamentId: number;
+  captainDates: boolean;
   /** Organizator albo sędzia, który nie gra w tym meczu. */
   canJudge: boolean;
   stages: Stage[];
@@ -48,12 +49,22 @@ export interface MatchContext {
   log: (action: string, details?: AuditDetails) => Promise<void>;
 }
 
+/** Termin zastępuje wcześniejszy i kończy rozmowę kapitanów o nim. */
+export async function setSchedule(tx: PoolConnection, stage: Stage, match: Match, scheduledAt: Date | null) {
+  if (scheduledAt) {
+    await run(tx, 'REPLACE INTO match_schedule (stage_id, match_key, scheduled_at) VALUES (?, ?, ?)', [stage.id, match.id, scheduledAt]);
+  } else {
+    await run(tx, 'DELETE FROM match_schedule WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
+  }
+  await run(tx, 'UPDATE match_rooms SET proposal_side = NULL, proposal_at = NULL WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
+}
+
 // Po resecie i po zmianie veta drużyny potwierdzają gotowość od nowa.
 export const clearReady = (tx: PoolConnection, stage: Stage, match: Match) =>
   run(tx, 'UPDATE match_rooms SET ready_a = FALSE, ready_b = FALSE WHERE stage_id = ? AND match_key = ?', [stage.id, match.id]);
 
 /** Dopisuje dane do meczu, w którym znamy już obie drużyny i który się nie skończył. */
-export async function saveRoom({ tx, stage, match }: MatchContext, values: Record<string, string | number | boolean | null>) {
+export async function saveRoom({ tx, stage, match }: MatchContext, values: Record<string, string | number | boolean | Date | null>) {
   if (match.status !== 'ready' && match.status !== 'live') {
     throw new HttpError(409, 'INVALID_STATE', 'W tym meczu nie można tego teraz zmienić.');
   }
@@ -136,6 +147,7 @@ export function matchAccess(db: Db) {
         game: (await loadGames(tx, stage.id)).find((entry) => entry.matchKey === match.id),
         mapPool: tournament.mapPool,
         tournamentId: tournament.id,
+        captainDates: tournament.captainDates === 1,
         mySide: async () => {
           const captains = await rows<{ id: number }>(tx, `
             SELECT r.id FROM registrations r JOIN teams t ON t.id = r.team_id

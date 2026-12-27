@@ -10,6 +10,7 @@ import type { Change } from './MatchCard.tsx';
 import { OrganizerTools } from './OrganizerTools.tsx';
 import { PairsEditor } from './PairsEditor.tsx';
 import { teamNames } from './play-helpers.tsx';
+import { RoundDates } from './RoundDates.tsx';
 import { moved, SeedInput } from './SeedInput.tsx';
 import type { PlayProps } from './play-helpers.tsx';
 
@@ -60,6 +61,7 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
       {arrangement && (
         <PairsEditor key={JSON.stringify(arrangement)} arrangement={arrangement} tournament={tournament} busy={busy} change={change} />
       )}
+      {tournament.canManage && <RoundDates tournament={tournament} busy={busy} change={change} />}
       {tournament.canManage && <OrganizerTools tournament={tournament} busy={busy} change={change} />}
       {tournament.canManage && <details>
         <summary>Wycofanie drużyny</summary>
@@ -167,6 +169,9 @@ const ACTIONS: Record<string, string> = {
   // Wpisy sprzed turniejów z trzema fazami.
   start_playoffs: 'Start playoffów',
   change_pairs: 'Zmiana par',
+  date_set: 'Termin meczu',
+  date_agreed: 'Termin uzgodniony przez kapitanów',
+  dates_set: 'Termin kolejki',
   report: 'Zgłoszenie wyniku',
   confirm: 'Potwierdzenie wyniku',
   dispute: 'Spór',
@@ -222,7 +227,8 @@ function History({ tournament }: { tournament: PlayProps['tournament'] }) {
           return (
             <li key={id}>
               <span className="muted">{formatDate(createdAt)} · {actor}</span><br />
-              {[ACTIONS[action] ?? action, (tournament.stages.length > 2 || action === 'start_stage') && details.stage && `faza ${details.stage}`, details.round && `runda ${details.round}`, teams.join(' - '), details.players?.join(' → '), change, details.note]
+              {[ACTIONS[action] ?? action, (tournament.stages.length > 2 || action === 'start_stage') && details.stage && `faza ${details.stage}`, details.round && `runda ${details.round}`, teams.join(' - '), details.players?.join(' → '), change,
+                details.scheduledAt === null ? 'usunięty' : details.scheduledAt && formatDate(details.scheduledAt), details.note]
                 .filter(Boolean).join(' · ')}
             </li>
           );

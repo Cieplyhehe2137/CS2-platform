@@ -137,12 +137,14 @@ export interface Room {
   streamUrl: string | null;
   callSide: Side | null;
   callNote: string | null;
+  proposalSide: Side | null;
+  proposalAt: Date | null;
 }
 
 export const loadRooms = (db: Queryable, stageId: number): Promise<Room[]> => rows<Room>(db, `
   SELECT match_key AS matchKey, team_a AS teamA, team_b AS teamB, ready_a AS readyA, ready_b AS readyB,
          server_address AS address, server_password AS password, stream_url AS streamUrl,
-         call_side AS callSide, call_note AS callNote
+         call_side AS callSide, call_note AS callNote, proposal_side AS proposalSide, proposal_at AS proposalAt
   FROM match_rooms WHERE stage_id = ?`, [stageId]);
 
 /** Mecz wczytany na serwer CS2. */
@@ -214,8 +216,15 @@ export async function saveState(
     for (const room of await loadRooms(tx, stage.id)) {
       if (changed(room)) {
         await run(tx, 'DELETE FROM match_rooms WHERE stage_id = ? AND match_key = ?', [stage.id, room.matchKey]);
-      } else if (room.callSide && matches.get(room.matchKey)?.status === 'finished') {
+        continue;
+      }
+      const status = matches.get(room.matchKey)?.status;
+      if (room.callSide && status === 'finished') {
         await run(tx, `UPDATE match_rooms SET call_side = NULL, call_by = NULL, call_note = NULL
+          WHERE stage_id = ? AND match_key = ?`, [stage.id, room.matchKey]);
+      }
+      if (room.proposalSide && status !== 'ready') {
+        await run(tx, `UPDATE match_rooms SET proposal_side = NULL, proposal_at = NULL
           WHERE stage_id = ? AND match_key = ?`, [stage.id, room.matchKey]);
       }
     }
@@ -239,6 +248,7 @@ export async function saveState(
 
 export async function playView(db: Queryable, stages: Stage[], mapPool: string[] | null, viewer: {
   canManage: boolean;
+  captainDates: boolean;
   isJudge: boolean;
   /** Zgłoszenia, w których oglądający gra albo jest kapitanem. */
   own: ReadonlySet<string>;
@@ -303,6 +313,9 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
           winner: id(match.winner),
           automatic: match.automatic,
           scheduledAt: schedule.find((entry) => entry.matchKey === match.id)?.scheduledAt.toISOString() ?? null,
+          canPropose: viewer.captainDates && mySide !== null && match.status === 'ready',
+          proposal: room?.proposalSide && room.proposalAt && match.status === 'ready' && (canJudge || involved)
+            ? { side: room.proposalSide, scheduledAt: room.proposalAt.toISOString() } : null,
           mySide,
           canJudge,
           involved,

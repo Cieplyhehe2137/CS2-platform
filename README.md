@@ -106,6 +106,10 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
 
 - Check-in otwiera się godzinę przed planowanym startem (`CHECK_IN_MINUTES`). Niczego nie blokuje:
   organizator widzi, kto nie potwierdził, i sam decyduje. Zmiana terminu startu kasuje potwierdzenia.
+- Termin meczu ustawia organizator albo sędzia, a organizator także całej kolejce naraz. Jeśli
+  organizator na to pozwoli (`captain_dates`), kapitanowie umawiają się sami: jeden proponuje, drugi
+  przyjmuje albo podaje inny termin. Propozycja jest w `match_rooms` i znika, gdy mecz ruszy,
+  zmienią się drużyny albo organizator ustawi termin.
 - Gdy obaj kapitanowie klikną „Jesteśmy gotowi", mecz rusza i blokuje korekty wcześniejszych
   meczów, tak jak zgłoszenie wyniku. Wynik można zgłosić także bez tego.
 - Dane meczu są w `match_rooms`. Adres i hasło serwera API oddaje tylko graczom obu drużyn
