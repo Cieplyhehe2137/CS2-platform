@@ -421,6 +421,20 @@ button.match[aria-pressed="true"] { border-color: var(--accent); }
 .third, .picked { max-width: 350px; }
 
 /* Tabela */
+.career { margin-top: 0; }
+.career .digits { font-size: 1.5rem; }
+.ranking .row, .history td > a { color: var(--strong); text-decoration: none; }
+.ranking .row:hover .nick, .history td > a:hover { text-decoration: underline; }
+.ranking .mine { background: var(--accent-bg); }
+.history .num { white-space: nowrap; }
+.table-wrap + .report { margin-top: 20px; }
+.list.recent .row { flex-wrap: nowrap; }
+.recent .grow { min-width: 0; flex-basis: 0; }
+.recent .digits { white-space: nowrap; }
+@media (max-width: 480px) { .history th, .history td { padding-inline: 7px; } .history th { letter-spacing: .02em; } }
+.stats a.nick, .squad li a, .champion a { color: inherit; font-size: inherit; text-decoration: none; }
+.stats a.nick:hover, .squad li a:hover, .champion a:hover { text-decoration: underline; }
+.squad li a { font-weight: 400; letter-spacing: normal; }
 .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 10px 16px; border-bottom: 1px solid var(--line); }
@@ -488,5 +502,5 @@ tr.eliminated td a { color: var(--muted); }
   td .avatar { display: none; }
   .stats th, .stats td, .match-stats th, .match-stats td { padding: 9px 5px; font-size: .8125rem; }
   .stats th { font-size: .625rem; letter-spacing: .02em; }
-  .stats .minor { display: none; }
+  .stats .minor, .ranking .minor { display: none; }
 }

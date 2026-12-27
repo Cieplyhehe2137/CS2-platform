@@ -9,7 +9,9 @@ import { formatDate } from './format.ts';
 import { Home } from './Home.tsx';
 import { InvitePage } from './InvitePage.tsx';
 import { NoticeBell, NotificationsPage } from './NotificationsPage.tsx';
+import { PlayerPage } from './PlayerPage.tsx';
 import { PrivacyPage } from './PrivacyPage.tsx';
+import { RankingPage } from './RankingPage.tsx';
 import { Avatar, SessionContext } from './session.tsx';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import { TeamPage } from './TeamPage.tsx';
@@ -69,6 +71,7 @@ export function App() {
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="32" height="32" />Do Trzynastu</Link>
         <nav aria-label="Strona">
           <NavLink to="/" end>Turnieje</NavLink>
+          <NavLink to="/ranking">Ranking</NavLink>
           <NavLink to="/archiwum">Archiwum</NavLink>
           {session.user?.isOrganizer && <NavLink to="/nowy-turniej">Nowy turniej</NavLink>}
           {session.user?.isAdmin && (
@@ -99,6 +102,10 @@ export function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/druzyny/:id" element={<TeamPage />} />
+          <Route path="/gracze/:id" element={<PlayerPage />} />
+          <Route path="/ranking" element={<RankingPage kind="teams" />} />
+          <Route path="/ranking/gracze" element={<RankingPage kind="players" />} />
+          <Route path="/ranking/statystyki" element={<RankingPage kind="stats" />} />
           <Route path="/dolacz/:token" element={<InvitePage />} />
           <Route path="/zaproszenie/:slug/:token" element={<TournamentInvitePage />} />
           <Route path="/turnieje/:slug/:tab?" element={<TournamentPage />} />

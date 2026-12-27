@@ -86,7 +86,7 @@ export function withdrawIn(state: StageState, team: string, out: boolean): Stage
   }
 }
 
-const isFinished = (state: StageState) =>
+export const isStageFinished = (state: StageState) =>
   isBracket(state) ? bracketPodium(state).finished : isQualifierFinished(state);
 
 function standingsOf(state: StageState): StandingView[] {
@@ -243,12 +243,12 @@ export async function saveState(
       }
     }
   }
-  const finished = next.every((stage) => stage.state !== null && isFinished(stage.state));
+  const finished = next.every((stage) => stage.state !== null && isStageFinished(stage.state));
   // Korekta po końcu nie zmienia daty; kasuje ją dopiero powrót do gry.
   await run(tx, `UPDATE tournaments SET status = ?, finished_at = ${finished ? 'IFNULL(finished_at, UTC_TIMESTAMP())' : 'NULL'}
     WHERE id = ?`, [finished ? 'finished' : 'running', tournamentId]);
 
-  const wasFinished = stages.every((stage) => stage.state !== null && isFinished(stage.state));
+  const wasFinished = stages.every((stage) => stage.state !== null && isStageFinished(stage.state));
   const winner = finished && !wasFinished ? winnerOf(next.at(-1)) : undefined;
   await reportChanges(tx, tournamentId, next.map((stage, index) => {
     const before = stages[index]!.state;
@@ -261,7 +261,7 @@ export async function saveState(
 
 /** Zwycięzca turnieju z jego ostatniej fazy; null, gdy nie ma jednego. */
 export function winnerOf(last: Stage | undefined): number | null {
-  if (!last?.state || !isFinished(last.state)) return null;
+  if (!last?.state || !isStageFinished(last.state)) return null;
   if (isBracket(last.state)) {
     const { first } = bracketPodium(last.state);
     return first === null ? null : Number(first);

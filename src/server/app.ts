@@ -16,6 +16,7 @@ import { countCases, moderationRouter } from './moderation.ts';
 import { countUnread, notificationsRouter } from './notifications.ts';
 import { tournamentPage } from './page.ts';
 import { playRouter } from './play.ts';
+import { profilesRouter } from './profiles.ts';
 import { staffRouter } from './staff.ts';
 import { statsRouter } from './stats-api.ts';
 import { teamsOf, teamsRouter } from './teams.ts';
@@ -69,6 +70,7 @@ export function createApp(db: Db, config: Config, fetchFn: typeof fetch = fetch)
   app.use('/api', playRouter(db));
   app.use('/api', gameServerRouter(db, config));
   app.use('/api', statsRouter(db));
+  app.use('/api', profilesRouter(db));
   app.use('/api', staffRouter(db));
   app.use('/api', adminRouter(db));
   app.use('/api', moderationRouter(db));

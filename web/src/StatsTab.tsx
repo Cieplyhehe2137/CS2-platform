@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { adr, mvpOf } from '../../src/shared/stats.ts';
 import type { TournamentStats } from '../../src/shared/stats.ts';
 import type { Tournament } from '../../src/shared/tournament.ts';
+import { PlayerLink } from './PlayerLink.tsx';
 import { Avatar } from './session.tsx';
 import { formatRating, StatsTable } from './StatsTable.tsx';
 import { useStats } from './useStats.ts';
@@ -25,7 +26,7 @@ export function StatsTab({ tournament }: { tournament: Tournament }) {
             {mvpTeam && <Avatar src={mvpTeam.logoUrl} name={mvpTeam.tag} size="large" />}
             <div className="grow">
               <p>{tournament.status === 'finished' ? 'MVP turnieju' : 'Na czele wyścigu o MVP'}</p>
-              <p className="champion">{mvp.nick}</p>
+              <p className="champion"><PlayerLink id={mvp.id} nick={mvp.nick} /></p>
               {mvpTeam && <p>{mvpTeam.name}</p>}
             </div>
             <p>Rating <strong>{formatRating(mvp)}</strong><br />ADR <strong>{adr(mvp).toFixed(1).replace('.', ',')}</strong></p>

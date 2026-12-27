@@ -104,6 +104,8 @@ export interface Tournament extends TournamentSummary, TournamentDetails {
   checkInOpen: boolean;
   /** Powód ukrycia turnieju przez administratora. */
   hiddenReason: string | null;
+  /** Czy wyniki dają punkty w rankingu; decyduje administrator strony. */
+  ranked: boolean;
   streamUrl: string | null;
   /** Czy wiadomości idą też na Discorda; wie o tym tylko organizator. */
   discord: boolean;

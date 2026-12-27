@@ -18,6 +18,8 @@ const ACTIONS: Record<string, string> = {
   team_logo: 'Usunięte logo drużyny',
   tournament_hide: 'Ukryty turniej',
   tournament_show: 'Odkryty turniej',
+  tournament_unrank: 'Turniej wyłączony z rankingu',
+  tournament_rank: 'Turniej znów w rankingu',
 };
 
 /** Wnioski, zgłoszenia, ukryte turnieje i historia decyzji. `onChange` odświeża resztę panelu. */

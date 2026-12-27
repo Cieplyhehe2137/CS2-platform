@@ -26,7 +26,7 @@ export function PrivacyPage() {
       </ul>
 
       <h2>Co widzą inni</h2>
-      <p>Każdy, także bez logowania, widzi Twój nick, avatar, link do profilu Steam, drużyny, składy i wyniki meczów. Uwagi w sporach i treść wezwań sędziego widzą tylko kapitanowie obu drużyn, organizatorzy i sędziowie turnieju. Historię zmian widzą organizatorzy i sędziowie. Informację, że gracz ma bana, zobaczy też kapitan zgłaszający go do turnieju, ale powód zna tylko gracz i administrator strony. Zgłoszenia i prośby o rolę organizatora razem z nickiem autora widzi tylko administrator.</p>
+      <p>Każdy, także bez logowania, widzi Twój nick, avatar, link do profilu Steam, drużyny, składy i wyniki meczów. Z nich powstaje Twój profil na stronie i miejsce w rankingach. W czasie bana nie ma Cię w rankingach graczy. Uwagi w sporach i treść wezwań sędziego widzą tylko kapitanowie obu drużyn, organizatorzy i sędziowie turnieju. Historię zmian widzą organizatorzy i sędziowie. Informację, że gracz ma bana, zobaczy też kapitan zgłaszający go do turnieju, ale powód zna tylko gracz i administrator strony. Zgłoszenia i prośby o rolę organizatora razem z nickiem autora widzi tylko administrator.</p>
 
       <h2>Po co i na jakiej podstawie</h2>
       <ul>

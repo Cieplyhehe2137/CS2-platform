@@ -1,8 +1,7 @@
 import { Router } from 'express';
 import type { Request } from 'express';
-import { MAX_REPORT, REQUEST_AGAIN_DAYS } from '../shared/api.ts';
+import { DELETED_NICK, MAX_REPORT, REQUEST_AGAIN_DAYS } from '../shared/api.ts';
 import type { Moderation, OrganizerRequest, Person, ReportKind } from '../shared/api.ts';
-import { DELETED_NICK } from './account.ts';
 import { logModeration, notBanned, requireAdmin } from './admin.ts';
 import { currentUser, requireUser } from './auth.ts';
 import type { User } from './auth.ts';
@@ -218,6 +217,20 @@ export function moderationRouter(db: Db): Router {
       if (reason !== hiddenReason) await logModeration(tx, admin, reason === null ? 'tournament_show' : 'tournament_hide', { subject: name });
     });
     res.json(await show(slug, await currentUser(db, req)));
+  });
+
+  // Np. turniej testowy albo rozegrany na niby.
+  router.put('/tournaments/:slug/ranked', async (req, res) => {
+    const admin = await requireAdmin(db, req);
+    const ranked: unknown = req.body?.ranked;
+    if (typeof ranked !== 'boolean') throw invalid('Nieznana decyzja.');
+    const slug = slugParam(req);
+    const { id, name } = await find(db, slug, admin);
+    await transaction(db, async (tx) => {
+      const { affectedRows } = await run(tx, 'UPDATE tournaments SET ranked = ? WHERE id = ? AND ranked <> ?', [ranked, id, ranked]);
+      if (affectedRows > 0) await logModeration(tx, admin, ranked ? 'tournament_rank' : 'tournament_unrank', { subject: name });
+    });
+    res.json(await show(slug, admin));
   });
 
   return router;

@@ -180,6 +180,16 @@ Biorą się tylko z meczów na serwerze CS2. Wynik wpisany ręcznie nie ma skąd
 - Rating to publiczny wzór HLTV 1.0 (`src/shared/stats.ts`). Nowszych wersji nie da się policzyć:
   ich wzory nie są jawne, a MatchZy 0.9.3 nie liczy KAST ani pierwszych zabójstw.
 
+## Profile i rankingi
+
+- Nic nie jest tu zapisywane: miejsca, bilans i punkty wynikają ze stanów turniejów (`outcomes.ts`). Proces pamięta
+  wynik turnieju, dopóki nie zmieni się suma kontrolna jego danych w bazie, więc korekta działa od razu.
+- Miejsca liczy `src/engine/placement.ts`, a punkty `src/shared/ranking.ts`. Zasady widać na `/ranking`,
+  a zmiana wzoru przelicza też stare turnieje.
+- Punkty gracza zależą od głównego składu na koniec turnieju. Rezerwowy ich nie dostaje, nawet gdy zagrał,
+  bo bez serwera CS2 strona o tym nie wie.
+- Ukryty turniej nie liczy się nigdzie. Administrator może też wyłączyć turniej z samego rankingu (`ranked`).
+
 ## Wygląd
 
 - Kolory, promienie i czcionka (Inter) są przepisane z pickembot.pl na początek

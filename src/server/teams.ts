@@ -81,16 +81,10 @@ export function teamsRouter(db: Db): Router {
   async function show(teamId: number, viewer: User | null): Promise<Team> {
     const [team] = await rows<TeamRow>(db, `${SELECT_TEAM} WHERE t.id = ?`, [teamId]);
     if (!team) throw notFound();
-    const tournaments = await rows<{ slug: string; name: string; startsAt: Date }>(db, `
-      SELECT t.slug, t.name, t.starts_at AS startsAt
-      FROM registrations r JOIN tournaments t ON t.id = r.tournament_id
-      WHERE r.team_id = ? AND r.status = 'accepted' AND t.status <> 'draft' AND t.hidden_reason IS NULL
-      ORDER BY t.starts_at DESC`, [teamId]);
     return {
       ...summary(team),
       captainId: team.captainId,
       members: await membersOf(db, teamId),
-      tournaments: tournaments.map((entry) => ({ ...entry, startsAt: entry.startsAt.toISOString() })),
       inviteToken: viewer?.id === team.captainId ? team.inviteToken : null,
     };
   }

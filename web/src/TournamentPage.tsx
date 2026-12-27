@@ -79,6 +79,18 @@ function Visibility({ tournament: { hiddenReason }, busy, change }: PlayProps) {
   );
 }
 
+/** Np. turniej testowy nie powinien dawać punktów. */
+function Ranked({ tournament: { ranked }, busy, change }: PlayProps) {
+  return (
+    <details className="report">
+      <summary>Administracja: {ranked ? 'liczy się do rankingu' : 'poza rankingiem'}</summary>
+      <button className="quiet" disabled={busy} onClick={() => change('PUT', '/ranked', { ranked: !ranked })}>
+        {ranked ? 'Wyłącz z rankingu' : 'Licz do rankingu'}
+      </button>
+    </details>
+  );
+}
+
 export function TournamentPage() {
   const { slug = '', tab = '' } = useParams();
   const { user } = useSession();
@@ -135,6 +147,7 @@ export function TournamentPage() {
             : tournament.endsAt && <span>Koniec: <strong>{formatDate(tournament.endsAt)}</strong></span>}
           <span>Drużyny: <strong>{tournament.acceptedTeams} z {tournament.maxTeams}</strong></span>
           <span>Organizator: <strong>{tournament.organizer}</strong></span>
+          {!tournament.ranked && <span>Poza rankingiem</span>}
         </div>
         {tournament.streamUrl && <StreamLink url={tournament.streamUrl} />}
         </div>
@@ -160,7 +173,7 @@ export function TournamentPage() {
         <p><Link to={`${base}/panel`}>Sprawy czekające na Twoją decyzję: {waiting}</Link></p>
       )}
       {current.view}
-      {user?.isAdmin && tournament.status !== 'draft' && <Visibility key={tournament.hiddenReason} {...props} />}
+      {user?.isAdmin && tournament.status !== 'draft' && <><Ranked {...props} /><Visibility key={tournament.hiddenReason} {...props} /></>}
       {current.id === '' && !tournament.canManage && !user?.isAdmin && (
         <ReportForm key={slug} path={path} label="Zgłoś turniej administratorowi strony" hint="Co jest nie tak? Np. oszustwo z nagrodami albo obraźliwe treści. Spory o wynik rozstrzyga organizator." />
       )}

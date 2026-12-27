@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { MAX_LOGO_BYTES, MAX_PLAYERS, MAX_SUBSTITUTES } from '../../src/shared/api.ts';
 import type { MemberRole, Team, TeamMember } from '../../src/shared/api.ts';
+import type { TeamProfile } from '../../src/shared/ranking.ts';
 import type { TeamStats } from '../../src/shared/stats.ts';
 import { api, messageOf } from './api.ts';
+import { CareerTiles, MapRecord, RecentMatches, TournamentHistory } from './Career.tsx';
 import { CopyLink } from './CopyLink.tsx';
-import { formatDate } from './format.ts';
+import { PlayerLink } from './PlayerLink.tsx';
 import { ReportForm } from './ReportForm.tsx';
 import { Avatar, useSession } from './session.tsx';
 import { StatsTable } from './StatsTable.tsx';
@@ -21,6 +23,7 @@ export function TeamPage() {
   const [team, setTeam] = useState<Team | null>(null);
   const [error, setError] = useState('');
   const path = `/teams/${encodeURIComponent(id)}`;
+  const { stats: profile } = useStats<TeamProfile>(`${path}/profile`);
   useTitle(team?.name);
 
   useEffect(() => {
@@ -91,7 +94,7 @@ export function TeamPage() {
   const row = (member: TeamMember) => (
     <>
       <Avatar src={member.avatar} name={member.nick} />
-      <a className="nick" href={`https://steamcommunity.com/profiles/${member.steamId}`} target="_blank" rel="noreferrer">{member.nick}</a>
+      <PlayerLink id={member.id} nick={member.nick} />
       <span className={member.id === team.captainId ? 'badge' : 'muted small'}>
         {member.id === team.captainId ? 'Kapitan' : member.role === 'player' ? 'Gracz' : 'Rezerwowy'}
       </span>
@@ -127,24 +130,12 @@ export function TeamPage() {
         </div>
       </div></div>
       {error && <p className="error" role="alert">{error}</p>}
+      {profile && <CareerTiles profile={profile} />}
       {roster('player', 'Skład', MAX_PLAYERS)}
       {roster('substitute', 'Rezerwowi', MAX_SUBSTITUTES)}
       <TeamStatsSection teamId={team.id} />
-      {team.tournaments.length > 0 && (
-        <section>
-          <h2>Turnieje</h2>
-          <ul className="list">
-            {team.tournaments.map((tournament) => (
-              <li key={tournament.slug}>
-                <Link to={`/turnieje/${tournament.slug}`} className="row wrap">
-                  <strong className="nick">{tournament.name}</strong>
-                  <span className="muted end">{formatDate(tournament.startsAt)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {profile && profile.matches.length > 0 && <section><h2>Ostatnie mecze</h2><RecentMatches matches={profile.matches} /></section>}
+      {profile && <section><h2>Turnieje</h2><TournamentHistory history={profile.history} /></section>}
       {isCaptain && (
         <>
           <section>
@@ -195,11 +186,7 @@ function TeamStatsSection({ teamId }: { teamId: number }) {
       <p className="muted">Mecze turniejowe rozegrane na serwerze CS2, także graczy, którzy odeszli już z drużyny.</p>
       <StatsTable players={stats.players} label="Statystyki graczy drużyny" />
       <h3>Mapy</h3>
-      <ul className="map-tiles">
-        {stats.maps.map(({ map, won, lost }) => (
-          <li key={map} className="tile"><strong>{map}</strong><span>Wygrane {won}, przegrane {lost}</span></li>
-        ))}
-      </ul>
+      <MapRecord maps={stats.maps} />
     </section>
   );
 }
