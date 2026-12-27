@@ -82,6 +82,9 @@ C:/Users/lukas/source/mysql-dev/mariadb-10.11/mariadb-10.11.19-winx64/bin/mariad
 - Zgłoszenie wyniku oznacza, że mecz ruszył, więc blokuje korekty meczów, od których zależy.
 - Zmiana awansujących albo ich kolejności kasuje playoffy, w których nic jeszcze nie zagrano.
   Gdy playoffy już ruszyły, zmiana składu awansujących jest odrzucana, a sama kolejność niczego nie rusza.
+- W drabinkach i grupach organizator może po starcie zamieniać drużyny miejscami, dopóki nie
+  zaczęły grać (`src/engine/arrange.ts`). W drabince zmieniają się tylko miejsca startowe, bo dalsze
+  rundy wynikają z wyników. Terminy zostają przy miejscach, a veto i dane zmienionych meczów znikają.
 - Po starcie nie da się zmienić formatu ani drużyn. Skład może awaryjnie zmienić organizator.
 - Zasady CS2 (możliwe wyniki, lista map) są w `src/shared/cs2.ts`.
 - `audit_log` zapisuje start, rundy, wyniki, spory, resety, wycofania, sędziów i zmiany składu.

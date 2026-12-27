@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { Request } from 'express';
-import { createNextStage, isBracket, publishSwissRound, winningSide } from '../engine/index.ts';
+import { arrangeTeams, createNextStage, isBracket, publishSwissRound, winningSide } from '../engine/index.ts';
 import type { MapScore, MatchResult, Pairing, Side } from '../engine/index.ts';
 import { isPossibleScore, MAPS } from '../shared/cs2.ts';
 import type { HistoryEntry } from '../shared/play.ts';
@@ -15,7 +15,7 @@ import type { Db } from './db.ts';
 import { dateValue, HttpError, streamField, textField } from './http.ts';
 import { clearReady, MATCH, matchAccess, saveRoom, teamNames } from './match-access.ts';
 import type { MatchContext } from './match-access.ts';
-import { createStage, loadStages, matchesOf, saveState, vetoOf, withdrawIn } from './play-state.ts';
+import { createStage, loadGames, loadStages, matchesOf, saveState, vetoOf, withdrawIn } from './play-state.ts';
 import type { OpenReport } from './play-state.ts';
 import { deleteStats } from './player-stats.ts';
 import { invalid, slugParam, tournamentAccess } from './tournament-access.ts';
@@ -113,6 +113,33 @@ export function playRouter(db: Db): Router {
       const state = createNextStage(current, next.config, (teams) => createStage(next.config, teams), order.map(String));
       await saveState(tx, tournament.id, stages, next, state);
       await log(tx, tournament.id, user, 'start_stage', { stage: next.position });
+    }, 'play'));
+  });
+
+  // `from` to kolejność, którą widział organizator. Chroni przed starą stroną i podwójnym kliknięciem.
+  router.put('/tournaments/:slug/arrangement', async (req, res) => {
+    const isOrder = (value: unknown): value is number[] => Array.isArray(value) && value.every(Number.isInteger);
+    const { stage: position, from, to } = req.body ?? {};
+    if (!isOrder(from) || !isOrder(to)) throw invalid('Nieprawidłowa kolejność drużyn.');
+    res.json(await play(req, 'organizer', async (tx, tournament, user) => {
+      const stages = await loadStages(tx, tournament.id);
+      const stage = stages.findLast((candidate) => candidate.state !== null)!;
+      const before = stage.state!;
+      if (before.format === 'swiss') throw new HttpError(409, 'NOT_ARRANGEABLE', 'W Swiss pary ustawiasz przy publikacji rundy.');
+      if (stage.position !== position || before.teams.join() !== from.join()) {
+        throw new HttpError(409, 'PAIRS_OUTDATED', 'Pary zmieniły się w międzyczasie. Sprawdź je i spróbuj jeszcze raz.');
+      }
+      const state = arrangeTeams(before, to.map(String));
+      const moved = to.filter((team, index) => team !== from[index]).map(String);
+      if (moved.length === 0) return;
+      const matches = new Map(matchesOf(state).map((match) => [match.id, match]));
+      const loaded = (await loadGames(tx, stage.id)).some(({ matchKey, teamA, teamB }) =>
+        matches.get(matchKey)?.teamA !== String(teamA) || matches.get(matchKey)?.teamB !== String(teamB));
+      if (loaded) {
+        throw new HttpError(409, 'GAME_LOADED', 'Mecz jednej z tych drużyn jest już wczytany na serwer CS2. Najpierw go tam zakończ.');
+      }
+      await saveState(tx, tournament.id, stages, stage, state);
+      await log(tx, tournament.id, user, 'change_pairs', { stage: stage.position, note: (await teamNames(tx, moved)).join(', ') });
     }, 'play'));
   });
 

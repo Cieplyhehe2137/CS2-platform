@@ -245,7 +245,7 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
   viewerId: number | null;
   /** Kapitan każdego zgłoszenia. */
   captains: Map<number, number | undefined>;
-}): Promise<{ view: Pick<Tournament, 'play' | 'proposal' | 'nextSeeds'>; withdrawn: Set<number> }> {
+}): Promise<{ view: Pick<Tournament, 'play' | 'proposal' | 'nextSeeds' | 'arrangement'>; withdrawn: Set<number> }> {
   const id = (team: string | null) => (team === null ? null : Number(team));
   const isMine = (team: string | null) =>
     team !== null && viewer.viewerId !== null && viewer.captains.get(Number(team)) === viewer.viewerId;
@@ -253,6 +253,7 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
   const withdrawn = new Set<number>();
   let proposal: Tournament['proposal'] = null;
   let nextSeeds: Tournament['nextSeeds'] = null;
+  let arrangement: Tournament['arrangement'] = null;
 
   for (const { id: stageId, position, state } of stages) {
     if (!state) continue;
@@ -322,6 +323,16 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
       }),
     });
 
+    if (viewer.canManage) {
+      const locked = new Set([
+        ...Object.values(state.records).flatMap(({ teamA, teamB }) => [Number(teamA), Number(teamB)]),
+        ...games.flatMap(({ teamA, teamB }) => [teamA, teamB]),
+      ]);
+      const teams = state.teams.map(Number);
+      // Liczy się tylko ostatnia faza, bo wcześniejsze są już rozegrane.
+      arrangement = state.format !== 'swiss' && teams.filter((team) => !locked.has(team)).length > 1
+        ? { stage: position, teams, locked: teams.filter((team) => locked.has(team)) } : null;
+    }
     if (viewer.canManage && !isBracket(state)) {
       if (!isQualifierFinished(state)) {
         if (state.format === 'swiss' && matches.every((match) => match.status === 'finished')) {
@@ -335,5 +346,5 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
       }
     }
   }
-  return { view: { play, proposal, nextSeeds }, withdrawn };
+  return { view: { play, proposal, nextSeeds, arrangement }, withdrawn };
 }
