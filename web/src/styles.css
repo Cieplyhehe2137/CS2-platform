@@ -241,6 +241,10 @@ p.notice { display: block; margin-bottom: 24px; }
 .fill { display: grid; gap: 8px; }
 .event.finished .pips { --fill: var(--muted); }
 
+.case { display: grid; gap: 10px; }
+.case .rules { margin: 4px 0 0; }
+.report { margin-top: 40px; }
+
 /* Turniej i drużyna */
 .banner { display: block; width: 100%; aspect-ratio: 3 / 1; object-fit: cover; border: 1px solid var(--line); border-radius: var(--radius-lg); }
 main > .banner { margin-bottom: 16px; }

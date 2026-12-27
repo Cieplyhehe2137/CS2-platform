@@ -36,6 +36,7 @@ export interface TournamentRow {
   endsAt: Date | null;
   finishedAt: Date | null;
   imageVersion: string | null;
+  hiddenReason: string | null;
 }
 
 /** Turniej razem z osobami, które go prowadzą: właścicielem i współorganizatorami. */
@@ -49,7 +50,7 @@ export const SELECT_TOURNAMENT = `
          (SELECT COUNT(*) FROM registrations r
           WHERE r.tournament_id = t.id AND r.status = 'accepted') AS acceptedTeams,
          t.map_pool AS mapPool, t.stream_url AS streamUrl, u.nick AS organizer,
-         t.description, t.prizes, t.ends_at AS endsAt, t.finished_at AS finishedAt,
+         t.hidden_reason AS hiddenReason, t.description, t.prizes, t.ends_at AS endsAt, t.finished_at AS finishedAt,
          (SELECT i.version FROM tournament_images i WHERE i.tournament_id = t.id) AS imageVersion
   FROM tournaments t JOIN users u ON u.id = t.owner_id`;
 
@@ -67,6 +68,7 @@ export const summary = (row: TournamentRow): TournamentSummary => ({
   status: row.status,
   inviteOnly: row.inviteOnly === 1,
   registrationOpen: row.registrationOpen === 1,
+  isHidden: row.hiddenReason !== null,
   registrationEndsAt: row.registrationEndsAt.toISOString(),
   startsAt: row.startsAt.toISOString(),
   finishedAt: row.finishedAt?.toISOString() ?? null,
@@ -89,7 +91,9 @@ export function tournamentAccess(db: Db) {
     const coOrganizers = await rows<{ id: number }>(source,
       'SELECT user_id AS id FROM tournament_co_organizers WHERE tournament_id = ?', [row.id]);
     const organizerIds = [row.ownerId, ...coOrganizers.map(({ id }) => id)];
-    if (row.status === 'draft' && !(viewer && organizerIds.includes(viewer.id))) throw notFound();
+    const isManager = viewer !== null && organizerIds.includes(viewer.id);
+    if (row.status === 'draft' && !isManager) throw notFound();
+    if (row.hiddenReason !== null && !isManager && !viewer?.isAdmin) throw notFound();
     return { ...row, mapPool: fromJson(row.mapPool), prizes: fromJson(row.prizes), organizerIds };
   }
 
@@ -146,6 +150,7 @@ export function tournamentAccess(db: Db) {
       canManage,
       isOwner: row.ownerId === viewer?.id,
       checkInOpen: checkInOpen(row),
+      hiddenReason: row.hiddenReason,
       streamUrl: row.streamUrl,
       canJudge: canManage || isJudge,
       judges,

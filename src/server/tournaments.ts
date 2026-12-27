@@ -7,6 +7,7 @@ import { MAPS } from '../shared/cs2.ts';
 import { allowsTeamCount, isBracketConfig, MAX_STAGES } from '../shared/tournament.ts';
 import type { StageConfig } from '../shared/tournament.ts';
 import { POOL_SIZE } from '../shared/veto.ts';
+import { notBanned } from './admin.ts';
 import { currentUser, requireUser } from './auth.ts';
 import { isDuplicate, rows, run, transaction } from './db.ts';
 import type { Db } from './db.ts';
@@ -111,17 +112,17 @@ export function tournamentsRouter(db: Db): Router {
   router.get('/tournaments', async (req, res) => {
     const viewer = await currentUser(db, req);
     const current = await rows<TournamentRow>(db, `${SELECT_TOURNAMENT}
-      WHERE t.status IN ('published', 'running') OR (t.status = 'draft' AND (t.owner_id = ?
-        OR t.id IN (SELECT tournament_id FROM tournament_co_organizers WHERE user_id = ?)))
+      WHERE t.status <> 'finished' AND ((t.status <> 'draft' AND t.hidden_reason IS NULL) OR t.owner_id = ?
+        OR t.id IN (SELECT tournament_id FROM tournament_co_organizers WHERE user_id = ?))
       ORDER BY t.starts_at DESC, t.id DESC LIMIT 100`,
     [viewer?.id ?? 0, viewer?.id ?? 0]);
     // Starsze są w archiwum.
     const finished = await rows<TournamentRow>(db, `${SELECT_TOURNAMENT}
-      WHERE t.status = 'finished' ORDER BY t.finished_at DESC, t.id DESC LIMIT ${RECENT}`);
+      WHERE t.status = 'finished' AND t.hidden_reason IS NULL ORDER BY t.finished_at DESC, t.id DESC LIMIT ${RECENT}`);
     res.json([...current, ...finished].map(summary));
   });
 
-  router.post('/tournaments', async (req, res) => {
+  router.post('/tournaments', notBanned(db), async (req, res) => {
     const user = await requireUser(db, req);
     if (!user.isOrganizer) {
       throw new HttpError(403, 'NOT_ORGANIZER', 'Turnieje mogą tworzyć tylko organizatorzy.');
@@ -147,7 +148,7 @@ export function tournamentsRouter(db: Db): Router {
     res.json(await show(slugParam(req), await currentUser(db, req)));
   });
 
-  router.put('/tournaments/:slug', async (req, res) => {
+  router.put('/tournaments/:slug', notBanned(db), async (req, res) => {
     res.json(await edit(req, 'organizer', async (tx, { id, acceptedTeams, startsAt, endsAt }) => {
       const values = settings(req);
       if (endsAt && values.startsAt > endsAt) throw invalid('Start wypada po planowanym końcu turnieju. Najpierw zmień datę końca.');
@@ -176,7 +177,7 @@ export function tournamentsRouter(db: Db): Router {
     res.status(204).end();
   });
 
-  router.post('/tournaments/:slug/publish', async (req, res) => {
+  router.post('/tournaments/:slug/publish', notBanned(db), async (req, res) => {
     res.json(await edit(req, 'organizer', async (tx, { id, status, inviteOnly, registrationEndsAt }) => {
       if (status === 'published') return;
       if (!inviteOnly && registrationEndsAt.getTime() <= Date.now()) {

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, messageOf } from './api.ts';
 import { LoginBox } from './LoginBox.tsx';
+import { OrganizerRequestForm } from './OrganizerRequestForm.tsx';
 import { Avatar, useSession } from './session.tsx';
 import { useTitle } from './useTitle.ts';
 
@@ -36,6 +37,13 @@ export function AccountPage() {
           <div className="muted small">Nick i avatar pochodzą ze Steama. Odświeżają się przy logowaniu.</div>
         </div>
       </section>
+      {!user.isOrganizer && (
+        <section>
+          <h2>Organizowanie turniejów</h2>
+          <p>Turnieje tworzą organizatorzy. Rolę nadaje administrator strony.</p>
+          <OrganizerRequestForm />
+        </section>
+      )}
       <section>
         <h2>Usunięcie konta</h2>
         <p>Skasujemy Twój SteamID, nick, avatar i miejsce w drużynach. W rozegranych turniejach zostanie „Usunięty gracz”, a zgłoszenia do turniejów przed startem stracą Cię ze składu.</p>

@@ -16,7 +16,7 @@ import { withRcon } from '../src/server/rcon.ts';
 import { execFileSync } from 'node:child_process';
 import { fakeCs2 } from './fake-cs2.ts';
 import { ACTIVE_DUTY } from '../src/shared/cs2.ts';
-import type { Account, Invite, Person, Session, Team } from '../src/shared/api.ts';
+import type { Moderation, OrganizerRequest, Account, Invite, Person, Session, Team } from '../src/shared/api.ts';
 import type { Archive, Tournament, TournamentSettings, TournamentSummary } from '../src/shared/tournament.ts';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -66,7 +66,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 12);
+    assert.equal((await migrate(url!)).length, 13);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -78,7 +78,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
   beforeEach(async () => {
     steamSays = 'is_valid:true';
     steamCalls = [];
-    for (const table of ['tournaments', 'teams', 'sessions', 'users', 'bans']) await run(db, `DELETE FROM ${table}`);
+    for (const table of ['tournaments', 'teams', 'sessions', 'users', 'bans', 'moderation_log']) await run(db, `DELETE FROM ${table}`);
   });
 
   const cookiesOf = (response: Response) =>
@@ -1213,6 +1213,8 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     const draft = await call<Tournament>(owner.cookie, 'POST', '/tournaments', settings({ name: 'Tajny' }));
     assert.equal(await page(`/turnieje/${draft.body.slug}`), plain);
     assert.equal(await page('/turnieje/nie-ma'), plain);
+    await run(db, "UPDATE tournaments SET hidden_reason = 'x'");
+    assert.equal(await page(link), plain);
     assert.equal(await page('/turnieje/%27%20OR%201'), plain);
   });
 
@@ -2005,6 +2007,170 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     const again = await user('oszust');
     assert.notEqual(again.id, player.id);
     assert.equal((await call<Session>(again.cookie, 'GET', '/session')).body.user!.ban!.reason, 'Cheaty');
+  });
+
+  const casesOf = async (cookie: string) => (await call<Moderation>(cookie, 'GET', '/admin/moderation')).body;
+  const pending = async (cookie: string) => (await call<Session>(cookie, 'GET', '/session')).body.user!.toModerate;
+
+  test('zgłoszenia: jedno na drużynę lub turniej, widzi je administrator i zamyka razem', async () => {
+    const admin = await administrator();
+    const { path } = await published(bracket(4));
+    const team = await squad('Wilki');
+    const [jan, ola] = [await user('jan'), await user('ola')];
+    const at = `/teams/${team.teamId}/report`;
+    assert.equal(await code(call('', 'POST', at, { reason: 'x' })), '401 NOT_LOGGED_IN');
+    for (const reason of ['', ' ', 'x'.repeat(501), 5]) assert.equal(await code(call(jan.cookie, 'POST', at, { reason })), '400 INVALID_INPUT');
+    assert.equal(await code(call(jan.cookie, 'POST', '/teams/999999/report', { reason: 'x' })), '404 NOT_FOUND');
+    assert.equal(await code(call(jan.cookie, 'POST', '/tournaments/nie-ma/report', { reason: 'x' })), '404 NOT_FOUND');
+    assert.equal((await call(jan.cookie, 'POST', at, { reason: 'Obraźliwa nazwa' })).status, 204);
+    assert.equal(await code(call(jan.cookie, 'POST', at, { reason: 'Znowu' })), '409 REPORT_PENDING');
+    assert.equal((await call(ola.cookie, 'POST', at, { reason: 'Mnie też razi' })).status, 204);
+    assert.equal((await call(jan.cookie, 'POST', `${path}/report`, { reason: 'Fałszywe nagrody' })).status, 204);
+
+    assert.equal(await code(call(jan.cookie, 'GET', '/admin/moderation')), '403 NOT_ADMIN');
+    assert.deepEqual([await pending(jan.cookie), await pending(admin.cookie)], [0, 2]);
+    const { reports } = await casesOf(admin.cookie);
+    assert.deepEqual(reports.map(({ kind, name, path: link, entries }) => [kind, name, link, entries.map((entry) => `${entry.reporter}: ${entry.reason}`)]), [
+      ['teams', 'Wilki', `/druzyny/${team.teamId}`, ['jan: Obraźliwa nazwa', 'ola: Mnie też razi']],
+      ['tournaments', 'Zimowy Puchar Łodzi', path.replace('/tournaments/', '/turnieje/'), ['jan: Fałszywe nagrody']],
+    ]);
+    assert.equal(await code(call(jan.cookie, 'DELETE', `/admin/reports/teams/${team.teamId}`)), '403 NOT_ADMIN');
+    assert.equal(await code(call(admin.cookie, 'DELETE', '/admin/reports/users/1')), '404 NOT_FOUND');
+    assert.equal((await call(admin.cookie, 'DELETE', `/admin/reports/teams/${team.teamId}`)).status, 204);
+    const after = await casesOf(admin.cookie);
+    assert.deepEqual([after.reports.length, after.log[0]!.action, after.log[0]!.subject], [1, 'reports_close', 'Wilki']);
+    // Zamkniętą sprawę można zgłosić ponownie, a usunięcie konta kasuje zgłoszenia autora.
+    assert.equal((await call(jan.cookie, 'POST', at, { reason: 'Dalej źle' })).status, 204);
+    assert.equal((await removeAccount(jan.cookie)).status, 204);
+    assert.equal(await pending(admin.cookie), 0);
+  });
+
+  test('zgłoszenia: najwyżej dziesięć otwartych naraz', async () => {
+    const jan = await user('jan');
+    const ids = [];
+    for (let i = 1; i <= 11; i++) ids.push((await squad(`Ekipa${i}`, 1)).teamId);
+    const results = await Promise.all(ids.map((id) => call(jan.cookie, 'POST', `/teams/${id}/report`, { reason: 'x' })));
+    assert.deepEqual(results.map(({ status }) => status).sort(), [...Array(10).fill(204), 409]);
+  });
+
+  test('wniosek o rolę organizatora: przyjęcie, odmowa i ponowna prośba po czasie', async () => {
+    const admin = await administrator();
+    const [jan, ola] = [await user('jan'), await user('ola')];
+    const ask = (cookie: string, note = 'Liga szkolna') => call<OrganizerRequest & { error: { code: string } }>(cookie, 'POST', '/organizer-request', { note });
+    const decide = (id: number, accept: unknown, cookie = admin.cookie) => call(cookie, 'PUT', `/admin/organizer-requests/${id}`, { accept });
+    assert.equal(await code(ask(jan.cookie, '')), '400 INVALID_INPUT');
+    assert.deepEqual((await ask(jan.cookie)).body, { status: 'pending', againAt: null });
+    await ask(ola.cookie, 'Tajne plany');
+    assert.equal(await code(ask(jan.cookie)), '409 REQUEST_PENDING');
+    assert.equal(await code(decide(jan.id, true, jan.cookie)), '403 NOT_ADMIN');
+    assert.equal(await code(decide(jan.id, 'tak')), '400 INVALID_INPUT');
+    assert.deepEqual((await casesOf(admin.cookie)).requests.map(({ user: { nick }, note }) => [nick, note]), [['jan', 'Liga szkolna'], ['ola', 'Tajne plany']]);
+
+    assert.equal((await decide(jan.id, true)).status, 204);
+    assert.equal(await code(decide(jan.id, true)), '404 NOT_FOUND');
+    assert.equal((await call(jan.cookie, 'POST', '/tournaments', settings())).status, 201);
+    assert.equal(await code(ask(jan.cookie)), '409 IS_ORGANIZER');
+
+    assert.equal((await decide(ola.id, false)).status, 204);
+    const state = (await call<OrganizerRequest>(ola.cookie, 'GET', '/organizer-request')).body;
+    assert.equal(state.status, 'rejected');
+    assert.ok(Date.parse(state.againAt!) > Date.now() + 13 * 86_400_000);
+    assert.equal(await code(ask(ola.cookie)), '409 REQUEST_TOO_SOON');
+    assert.ok(!JSON.stringify(await rows(db, 'SELECT * FROM organizer_requests')).includes('Tajne'));
+    await run(db, 'UPDATE organizer_requests SET rejected_at = UTC_TIMESTAMP() - INTERVAL 15 DAY');
+    assert.equal((await ask(ola.cookie)).status, 201);
+    // Nadanie roli z listy graczy zamyka też wniosek.
+    await call(admin.cookie, 'PUT', `/admin/accounts/${ola.id}/organizer`, { value: true });
+    const { requests, log } = await casesOf(admin.cookie);
+    assert.deepEqual([requests, log.map(({ action, subject }) => `${action} ${subject}`)],
+      [[], ['organizer_grant ola', 'request_reject ola', 'organizer_grant jan']]);
+    await removeAccount(ola.cookie);
+    assert.ok(!JSON.stringify((await casesOf(admin.cookie)).log).includes('ola'));
+  });
+
+  test('ukryty turniej: tylko organizatorzy i administrator, a po odkryciu wraca', async () => {
+    const admin = await administrator();
+    const { owner, path, act, own, state, captains, squads } = await running(4, bracket(4));
+    const { a } = await captains('r1m1');
+    await call(owner.cookie, 'PUT', `${path}/image`, PNG, { 'content-type': 'image/png' });
+    const { imageUrl } = await state();
+    const hide = (cookie: string, reason: unknown) => act(cookie, 'PUT', '/hidden', { reason });
+    const image = (cookie = '') => fetch(base + imageUrl, { headers: { cookie } });
+    const teamId = [...squads.values()][0]!.teamId;
+    const onTeam = async () => (await call<Team>('', 'GET', `/teams/${teamId}`)).body.tournaments.length;
+    const listed = async (cookie = '') => (await call<TournamentSummary[]>(cookie, 'GET', '/tournaments')).body.map(({ isHidden }) => isHidden);
+    assert.equal(await code(hide(owner.cookie, 'x')), '403 NOT_ADMIN');
+    for (const reason of ['', undefined, 'x'.repeat(301)]) assert.equal(await code(hide(admin.cookie, reason)), '400 INVALID_INPUT');
+    assert.deepEqual([await onTeam(), await listed()], [1, [false]]);
+
+    assert.equal((await hide(admin.cookie, 'Fałszywe nagrody')).body.hiddenReason, 'Fałszywe nagrody');
+    for (const cookie of ['', a]) {
+      assert.equal(await code(act(cookie, 'GET', '')), '404 NOT_FOUND');
+      assert.equal((await act(cookie, 'GET', '/stats')).status, 404);
+      assert.equal((await image(cookie)).status, 404);
+      assert.deepEqual(await listed(cookie), []);
+    }
+    assert.equal(await code(act(a, 'POST', '/stages/1/matches/r1m1/reports', maps('A'))), '404 NOT_FOUND');
+    assert.match((await image(owner.cookie)).headers.get('cache-control')!, /^private/);
+    assert.deepEqual([await onTeam(), await listed(owner.cookie), (await state()).hiddenReason], [0, [true], 'Fałszywe nagrody']);
+    // Zakończony ukryty turniej nie trafia do archiwum.
+    for (const key of ['r1m1', 'r1m2', 'r2m1']) assert.equal((await own('PUT', `/stages/1/matches/${key}/result`, maps('A'))).status, 200);
+    const archived = async () => (await call<Archive>('', 'GET', '/archive')).body.tournaments.length;
+    assert.deepEqual([await archived(), await listed()], [0, []]);
+    assert.equal((await casesOf(admin.cookie)).hidden.length, 1);
+    await hide(admin.cookie, null);
+    assert.deepEqual([await archived(), await listed(), (await act('', 'GET', '')).body.hiddenReason], [1, [false], null]);
+    assert.deepEqual((await casesOf(admin.cookie)).log.map(({ action }) => action), ['tournament_show', 'tournament_hide']);
+  });
+
+  test('administrator nie widzi szkiców i poprawia cudze drużyny', async () => {
+    const admin = await administrator();
+    const owner = await organizer();
+    const { slug } = (await call<Tournament>(owner.cookie, 'POST', '/tournaments', settings())).body;
+    assert.equal(await code(call(admin.cookie, 'GET', `/tournaments/${slug}`)), '404 NOT_FOUND');
+    assert.equal(await code(call(admin.cookie, 'PUT', `/tournaments/${slug}/hidden`, { reason: 'x' })), '404 NOT_FOUND');
+
+    const [team, other] = [await squad('Brzydka'), await squad('Wilki')];
+    const at = `/admin/teams/${team.teamId}`;
+    await call(team.cookie, 'PUT', `/teams/${team.teamId}/logo`, PNG, { 'content-type': 'image/png' });
+    for (const [method, path] of [['PUT', at], ['DELETE', `${at}/logo`]] as const) {
+      assert.equal(await code(call(other.cookie, method, path, { name: 'Ładna', tag: 'LAD' })), '403 NOT_ADMIN');
+    }
+    assert.equal(await code(call(admin.cookie, 'PUT', at, { name: 'Wilki', tag: 'LAD' })), '409 NAME_TAKEN');
+    assert.equal(await code(call(admin.cookie, 'PUT', at, { name: 'Ładna', tag: '!' })), '400 INVALID_INPUT');
+    assert.equal((await call(admin.cookie, 'PUT', at, { name: 'Ładna', tag: 'LAD' })).status, 204);
+    assert.equal((await call(admin.cookie, 'DELETE', `${at}/logo`)).status, 204);
+    const shown = (await call<Team>('', 'GET', `/teams/${team.teamId}`)).body;
+    assert.deepEqual([shown.name, shown.tag, shown.logoUrl], ['Ładna', 'LAD', null]);
+    assert.deepEqual((await casesOf(admin.cookie)).log.map(({ action, subject }) => [action, subject]),
+      [['team_logo', 'Ładna'], ['team_rename', 'Brzydka (TAG) → Ładna (LAD)']]);
+  });
+
+  test('ban: zbanowany nie zmienia niczego, co widzą inni', async () => {
+    const admin = await administrator();
+    const { owner, path } = await published(bracket(4));
+    const team = await squad('Wilki');
+    for (const { id } of [owner, team]) await call(admin.cookie, 'PUT', `/admin/bans/${await steamIdOf(id)}`, { reason: 'x' });
+    const png = { 'content-type': 'image/png' };
+    const blocked: [string, string, string, object?, Record<string, string>?][] = [
+      [team.cookie, 'POST', '/teams', { name: 'Nowa', tag: 'NOW' }],
+      [team.cookie, 'PATCH', `/teams/${team.teamId}`, { name: 'Nowa', tag: 'NOW' }],
+      [team.cookie, 'PUT', `/teams/${team.teamId}/logo`, PNG, png],
+      [team.cookie, 'POST', `${path}/report`, { reason: 'x' }],
+      [team.cookie, 'POST', '/organizer-request', { note: 'x' }],
+      [owner.cookie, 'POST', '/tournaments', settings()],
+      [owner.cookie, 'PUT', path, settings()],
+      [owner.cookie, 'POST', `${path}/publish`],
+      [owner.cookie, 'PUT', `${path}/details`, { description: 'x', prizes: [], endsAt: null }],
+      [owner.cookie, 'PUT', `${path}/image`, PNG, png],
+      [owner.cookie, 'POST', `${path}/announcements`, { text: 'x' }],
+      [owner.cookie, 'POST', `/teams/${team.teamId}/report`, { reason: 'x' }],
+    ];
+    for (const [cookie, method, at, body, headers] of blocked) {
+      assert.equal(await code(call(cookie, method, at, body, headers)), '403 BANNED', `${method} ${at}`);
+    }
+    await call(admin.cookie, 'DELETE', `/admin/bans/${await steamIdOf(team.id)}`);
+    assert.equal((await call(team.cookie, 'PATCH', `/teams/${team.teamId}`, { name: 'Nowa', tag: 'NOW' })).status, 200);
   });
 
   test('sędzia: wyniki, spory, veto i terminy, ale nie swojego meczu ani ustawień', async () => {

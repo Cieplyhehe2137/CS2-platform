@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { MAX_ANNOUNCEMENT, MAX_ANNOUNCEMENTS, MAX_CO_ORGANIZERS, MAX_JUDGES } from '../shared/tournament.ts';
 import type { MemberRole } from '../shared/api.ts';
-import { assertNotBanned } from './admin.ts';
+import { assertNotBanned, notBanned } from './admin.ts';
 import { audit } from './audit.ts';
 import { rows, run } from './db.ts';
 import type { Db, Queryable } from './db.ts';
@@ -73,7 +73,7 @@ export function staffRouter(db: Db): Router {
     }, 'any'));
   });
 
-  router.post('/tournaments/:slug/announcements', async (req, res) => {
+  router.post('/tournaments/:slug/announcements', notBanned(db), async (req, res) => {
     const text = textField(req, 'text');
     if (!text || text.length > MAX_ANNOUNCEMENT) throw invalid(`Ogłoszenie może mieć od 1 do ${MAX_ANNOUNCEMENT} znaków.`);
     res.status(201).json(await edit(req, 'organizer', async (tx, { id }) => {

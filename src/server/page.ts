@@ -47,7 +47,7 @@ export function tournamentPage(db: Db, indexPath: string, origin: string): Reque
     const html = await readFile(indexPath, 'utf8');
     const { slug } = req.params;
     const [row] = typeof slug === 'string' && /^[a-z0-9-]{1,60}$/.test(slug)
-      ? await rows<TournamentRow>(db, `${SELECT_TOURNAMENT} WHERE t.slug = ? AND t.status <> 'draft'`, [slug]) : [];
+      ? await rows<TournamentRow>(db, `${SELECT_TOURNAMENT} WHERE t.slug = ? AND t.status <> 'draft' AND t.hidden_reason IS NULL`, [slug]) : [];
     // Szkic i brak turnieju wyglądają tak samo; właścicielowi szkic i tak pokaże strona.
     res.set('Cache-Control', 'no-cache').type('html').send(row ? withPreview(html, summary(row), origin) : html);
   };

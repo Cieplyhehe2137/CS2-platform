@@ -54,6 +54,8 @@ export interface TournamentSummary {
   status: TournamentStatus;
   inviteOnly: boolean;
   registrationOpen: boolean;
+  /** Ukryty przez administratora. */
+  isHidden: boolean;
   registrationEndsAt: string;
   startsAt: string;
   /** Kiedy zapadł ostatni wynik. */
@@ -100,6 +102,8 @@ export interface Tournament extends TournamentSummary, TournamentDetails {
   isOwner: boolean;
   /** Od godziny przed planowanym startem do faktycznego startu. */
   checkInOpen: boolean;
+  /** Powód ukrycia turnieju przez administratora. */
+  hiddenReason: string | null;
   streamUrl: string | null;
   /** Organizator albo sędzia. */
   canJudge: boolean;

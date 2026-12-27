@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import type { Account } from '../../src/shared/api.ts';
 import { api, messageOf } from './api.ts';
 import { formatDate } from './format.ts';
+import { ModerationCases } from './ModerationCases.tsx';
 import { PeopleSearch, PersonName } from './PeopleSearch.tsx';
 import { Avatar, useSession } from './session.tsx';
 import { useTitle } from './useTitle.ts';
@@ -11,7 +12,7 @@ const DAY = 86_400_000;
 const LENGTHS = [['7', 'Tydzień'], ['30', '30 dni'], ['90', '90 dni'], ['365', 'Rok'], ['', 'Bezterminowo']] as const;
 
 export function AdminPage() {
-  const { user } = useSession();
+  const { user, refresh } = useSession();
   useTitle('Administracja');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [banning, setBanning] = useState<Pick<Account, 'steamId' | 'nick'> | null>(null);
@@ -30,6 +31,8 @@ export function AdminPage() {
       await api(method, path, body);
       setBanning(null);
       await load();
+      // Nadanie roli zamyka też wniosek, więc zmienia się licznik w menu.
+      await refresh();
     } catch (cause) {
       setError(messageOf(cause));
       window.scrollTo({ top: 0 });
@@ -59,6 +62,7 @@ export function AdminPage() {
       {error && <p className="error" role="alert">{error}</p>}
       {banning && <BanForm key={banning.steamId} target={banning} busy={busy} onCancel={() => setBanning(null)}
         onSave={(body) => send('PUT', `/admin/bans/${banning.steamId}`, body)} />}
+      <ModerationCases onChange={load} revision={accounts} />
       <section>
         <h2>Gracze</h2>
         <PeopleSearch<Account> path="/admin/accounts" label="Znajdź gracza, żeby nadać mu rolę albo bana" actions={(found, clear) => {
@@ -89,7 +93,7 @@ export function AdminPage() {
       </section>
       <section>
         <h2>Bany</h2>
-        <p className="muted">Drużyna ze zbanowanym graczem w składzie nie zgłosi się do turnieju ani nie wystartuje. Trwających turniejów ban nie przerywa.</p>
+        <p className="muted">Drużyna ze zbanowanym graczem w składzie nie zgłosi się do turnieju ani nie wystartuje. Zbanowany nie zmieni też nazwy ani logo drużyny i nie założy turnieju. Trwających turniejów ban nie przerywa.</p>
         {banned.length === 0 && <p>Nikt nie ma teraz bana.</p>}
         <ul className="list">
           {banned.map((account) => row(account, (
