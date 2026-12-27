@@ -170,6 +170,8 @@ const ACTIONS: Record<string, string> = {
   match_start: 'Start meczu, obie drużyny gotowe',
   call_judge: 'Wezwanie sędziego',
   call_done: 'Zamknięte wezwanie',
+  organizer_add: 'Nowy współorganizator',
+  organizer_remove: 'Odebranie roli współorganizatora',
   judge_add: 'Nowy sędzia',
   judge_remove: 'Odebranie roli sędziego',
   reset: 'Reset meczu',

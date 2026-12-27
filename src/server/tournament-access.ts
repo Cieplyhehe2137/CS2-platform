@@ -32,6 +32,9 @@ export interface TournamentRow {
   streamUrl: string | null;
 }
 
+/** Turniej razem z osobami, które go prowadzą: właścicielem i współorganizatorami. */
+export type ManagedTournament = TournamentRow & { organizerIds: number[] };
+
 export const SELECT_TOURNAMENT = `
   SELECT t.id, t.owner_id AS ownerId, t.slug, t.name, t.rules, t.status, t.max_teams AS maxTeams,
          t.registration_ends_at AS registrationEndsAt, t.starts_at AS startsAt,
@@ -47,6 +50,8 @@ export const checkInOpen = ({ status, startsAt }: TournamentRow) =>
 
 export const invalid = (message: string) => new HttpError(400, 'INVALID_INPUT', message);
 const notFound = () => new HttpError(404, 'NOT_FOUND', 'Nie ma takiego turnieju.');
+
+export const notOwner = () => new HttpError(403, 'NOT_OWNER', 'Może to zrobić tylko główny organizator, który utworzył turniej.');
 
 export const summary = (row: TournamentRow): TournamentSummary => ({
   slug: row.slug,
@@ -68,16 +73,20 @@ export function slugParam(req: Request): string {
 
 /** Odczyt turnieju i zmiany pod blokadą, wspólne dla zapisów i rozgrywek. */
 export function tournamentAccess(db: Db) {
-  async function find(source: Queryable, slug: string, viewer: User | null): Promise<TournamentRow> {
+  async function find(source: Queryable, slug: string, viewer: User | null): Promise<ManagedTournament> {
     const [row] = await rows<TournamentRow>(source, `${SELECT_TOURNAMENT} WHERE t.slug = ?`, [slug]);
-    if (!row || (row.status === 'draft' && row.ownerId !== viewer?.id)) throw notFound();
-    return { ...row, mapPool: fromJson(row.mapPool) };
+    if (!row) throw notFound();
+    const coOrganizers = await rows<{ id: number }>(source,
+      'SELECT user_id AS id FROM tournament_co_organizers WHERE tournament_id = ?', [row.id]);
+    const organizerIds = [row.ownerId, ...coOrganizers.map(({ id }) => id)];
+    if (row.status === 'draft' && !(viewer && organizerIds.includes(viewer.id))) throw notFound();
+    return { ...row, mapPool: fromJson(row.mapPool), organizerIds };
   }
 
   async function show(slug: string, viewer: User | null): Promise<Tournament> {
     const row = await find(db, slug, viewer);
-    const canManage = row.ownerId === viewer?.id;
-    const [stages, registrations, teams, players, judges, announcements, servers, invites] = await Promise.all([
+    const canManage = viewer !== null && row.organizerIds.includes(viewer.id);
+    const [stages, registrations, teams, players, judges, coOrganizers, announcements, servers, invites] = await Promise.all([
       loadStages(db, row.id),
       rows<{ id: number; teamId: number; status: RegistrationStatus; checkedInAt: Date | null }>(db, `
         SELECT id, team_id AS teamId, status, checked_in_at AS checkedInAt FROM registrations WHERE tournament_id = ?
@@ -90,6 +99,9 @@ export function tournamentAccess(db: Db) {
       rows<Tournament['judges'][number]>(db, `
         SELECT u.id, u.nick, u.avatar FROM tournament_judges j JOIN users u ON u.id = j.user_id
         WHERE j.tournament_id = ? ORDER BY u.nick, u.id`, [row.id]),
+      rows<Tournament['coOrganizers'][number]>(db, `
+        SELECT u.id, u.nick, u.avatar FROM tournament_co_organizers c JOIN users u ON u.id = c.user_id
+        WHERE c.tournament_id = ? ORDER BY u.nick, u.id`, [row.id]),
       rows<{ id: number; text: string; createdAt: Date }>(db, `
         SELECT id, body AS text, created_at AS createdAt FROM announcements
         WHERE tournament_id = ? ORDER BY id DESC`, [row.id]),
@@ -116,7 +128,9 @@ export function tournamentAccess(db: Db) {
       ...summary(row),
       rules: row.rules,
       organizer: row.organizer,
+      coOrganizers,
       canManage,
+      isOwner: row.ownerId === viewer?.id,
       checkInOpen: checkInOpen(row),
       streamUrl: row.streamUrl,
       canJudge: canManage || isJudge,
@@ -150,8 +164,8 @@ export function tournamentAccess(db: Db) {
   /** Blokuje turniej, więc zapisy, wyniki i decyzje organizatora idą po kolei. */
   async function edit(
     req: Request,
-    access: 'owner' | 'anyone',
-    work: (tx: PoolConnection, tournament: TournamentRow, user: User) => Promise<void>,
+    access: 'owner' | 'organizer' | 'anyone',
+    work: (tx: PoolConnection, tournament: ManagedTournament, user: User) => Promise<void>,
     phase: 'signup' | 'play' | 'any' = 'signup',
   ): Promise<Tournament> {
     const user = await requireUser(db, req);
@@ -159,9 +173,10 @@ export function tournamentAccess(db: Db) {
     await transaction(db, async (tx) => {
       await rows(tx, 'SELECT id FROM tournaments WHERE slug = ? FOR UPDATE', [slug]);
       const tournament = await find(tx, slug, user);
-      if (access === 'owner' && tournament.ownerId !== user.id) {
-        throw new HttpError(403, 'NOT_OWNER', 'Tylko organizator tego turnieju może to zrobić.');
+      if (access === 'organizer' && !tournament.organizerIds.includes(user.id)) {
+        throw new HttpError(403, 'NOT_MANAGER', 'Tylko organizator tego turnieju może to zrobić.');
       }
+      if (access === 'owner' && tournament.ownerId !== user.id) throw notOwner();
       const started = tournament.status === 'running' || tournament.status === 'finished';
       if (phase === 'play' && !started) {
         throw new HttpError(409, 'NOT_STARTED', 'Turniej jeszcze nie wystartował.');

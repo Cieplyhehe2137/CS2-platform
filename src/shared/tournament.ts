@@ -61,8 +61,13 @@ export interface Tournament extends TournamentSummary {
   rules: string;
   stages: StageConfig[];
   mapPool: string[] | null;
+  /** Właściciel: ten, kto utworzył turniej. */
   organizer: string;
+  coOrganizers: Pick<Person, 'id' | 'nick' | 'avatar'>[];
+  /** Właściciel albo współorganizator. */
   canManage: boolean;
+  /** Tylko właściciel usuwa turniej i zmienia współorganizatorów. */
+  isOwner: boolean;
   /** Od godziny przed planowanym startem do faktycznego startu. */
   checkInOpen: boolean;
   streamUrl: string | null;
@@ -91,6 +96,7 @@ export interface Tournament extends TournamentSummary {
 /** Tyle przed startem kapitanowie mogą zacząć potwierdzać obecność. */
 export const CHECK_IN_MINUTES = 60;
 export const MAX_JUDGES = 10;
+export const MAX_CO_ORGANIZERS = 5;
 export const MAX_SERVERS = 10;
 export const MAX_INVITES = 64;
 export const MAX_ANNOUNCEMENTS = 20;

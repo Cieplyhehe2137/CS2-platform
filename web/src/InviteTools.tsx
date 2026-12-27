@@ -31,7 +31,7 @@ export function InviteTools({ tournament, busy, change }: PlayProps) {
           ))}
         </ul>
         <form className="search" onSubmit={create}>
-          <label>Dla kogo (widzisz to tylko Ty)
+          <label>Dla kogo (widzą to tylko organizatorzy)
             <span className="row">
               <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} placeholder="np. Wilki" />
               <button className="quiet" disabled={busy}>Utwórz link</button>

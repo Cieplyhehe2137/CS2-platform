@@ -91,9 +91,9 @@ export function gameServerRouter(db: Db, config: Config): Router {
       if (existing.length >= MAX_SERVERS) throw conflict('TOO_MANY_SERVERS', `Turniej może mieć najwyżej ${MAX_SERVERS} serwerów.`);
     };
     // Najpierw uprawnienia, potem połączenie, i to poza transakcją: serwer może odpowiadać długo.
-    await edit(req, 'owner', (tx, { id }) => allowed(tx, id), 'any');
+    await edit(req, 'organizer', (tx, { id }) => allowed(tx, id), 'any');
     await connect({ address, password }, readStatus);
-    res.status(201).json(await edit(req, 'owner', async (tx, { id }) => {
+    res.status(201).json(await edit(req, 'organizer', async (tx, { id }) => {
       await allowed(tx, id);
       await run(tx, 'INSERT INTO game_servers (tournament_id, name, address, rcon_password) VALUES (?, ?, ?, ?)',
         [id, name, address, password]);
@@ -102,7 +102,7 @@ export function gameServerRouter(db: Db, config: Config): Router {
 
   router.delete('/tournaments/:slug/servers/:serverId', async (req, res) => {
     const server = idParam(req, 'serverId');
-    res.json(await edit(req, 'owner', async (tx, { id }) => {
+    res.json(await edit(req, 'organizer', async (tx, { id }) => {
       await run(tx, 'DELETE FROM game_servers WHERE id = ? AND tournament_id = ?', [server, id]);
     }, 'any'));
   });
@@ -315,11 +315,12 @@ export function gameEventsRouter(db: Db, config: Config): Router {
       SELECT p.registration_id AS registrationId, u.steam_id AS steamId
       FROM registration_players p JOIN users u ON u.id = p.user_id WHERE p.registration_id IN (?, ?)`,
     [Number(match.teamA), Number(match.teamB)]);
-    // Sędziowie oglądają z trybu widza, bo kogoś spoza listy serwer wyrzuca.
+    // Organizatorzy i sędziowie oglądają z trybu widza, bo kogoś spoza listy serwer wyrzuca.
     const staff = await rows<{ steamId: string }>(db, `
       SELECT u.steam_id AS steamId FROM users u
-      WHERE u.id = ? OR u.id IN (SELECT user_id FROM tournament_judges WHERE tournament_id = ?)`,
-    [loaded.ownerId, loaded.tournamentId]);
+      WHERE u.id = ? OR u.id IN (SELECT user_id FROM tournament_judges WHERE tournament_id = ?)
+        OR u.id IN (SELECT user_id FROM tournament_co_organizers WHERE tournament_id = ?)`,
+    [loaded.ownerId, loaded.tournamentId, loaded.tournamentId]);
     const steamIds = (list: { steamId: string }[]) => list.map(({ steamId }) => steamId).filter((steamId) => /^\d{17}$/.test(steamId));
     const team = (id: string | null) => ({
       name: teams.find((entry) => String(entry.id) === id)?.name ?? '',

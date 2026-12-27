@@ -66,7 +66,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
     await admin.end();
-    assert.equal((await migrate(url!)).length, 9);
+    assert.equal((await migrate(url!)).length, 10);
     assert.deepEqual(await migrate(url!), []);
     db = createDb(url!);
     base = await listen();
@@ -435,7 +435,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.equal((await call<Tournament>(small.cookie, 'GET', path)).body.registrations.length, 0);
 
     const status = `${path}/registrations/${entry!.id}/status`;
-    assert.equal(await code(call(wolves.cookie, 'PUT', status, { status: 'accepted' })), '403 NOT_OWNER');
+    assert.equal(await code(call(wolves.cookie, 'PUT', status, { status: 'accepted' })), '403 NOT_MANAGER');
     assert.equal(await code(call(owner.cookie, 'PUT', status, { status: 'pending' })), '400 INVALID_INPUT');
     assert.equal((await call(owner.cookie, 'PUT', status, { status: 'accepted' })).status, 200);
     const visible = (await call<Tournament>('', 'GET', path)).body;
@@ -520,7 +520,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
       call<Tournament & { error: { code: string } }>(owner.cookie, method, path + suffix, data);
     assert.equal((await own('GET', '')).body.registrationOpen, false);
     assert.equal(await code(register(path, a)), '409 REGISTRATION_CLOSED');
-    assert.equal(await code(call(a.cookie, 'POST', `${path}/invites`, { note: '' })), '403 NOT_OWNER');
+    assert.equal(await code(call(a.cookie, 'POST', `${path}/invites`, { note: '' })), '403 NOT_MANAGER');
     assert.equal(await code(own('POST', '/invites', { note: 'x'.repeat(61) })), '400 INVALID_INPUT');
 
     await own('POST', '/invites', { note: 'Dla Alfy' });
@@ -567,7 +567,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
 
     const add = (teamId: unknown, cookie = owner.cookie) =>
       call<Tournament & { error: { code: string } }>(cookie, 'POST', `${path}/teams`, { teamId });
-    assert.equal(await code(add(teams[0]!.teamId, teams[0]!.cookie)), '403 NOT_OWNER');
+    assert.equal(await code(add(teams[0]!.teamId, teams[0]!.cookie)), '403 NOT_MANAGER');
     assert.equal(await code(add('1')), '400 INVALID_INPUT');
     assert.equal(await code(add(999_999)), '404 NOT_FOUND');
     assert.equal(await code(add(small.teamId)), '409 TEAM_INCOMPLETE');
@@ -618,7 +618,8 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
       call(cookie, 'PUT', `${path}/seeds`, { registrationIds: [] }),
       call(cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' }),
     ];
-    for (const action of actions(other.cookie)) assert.equal(await code(action), '403 NOT_OWNER');
+    const refused = await Promise.all(actions(other.cookie).map(code));
+    assert.deepEqual(refused, refused.map((_, index) => (index === 1 ? '403 NOT_OWNER' : '403 NOT_MANAGER')));
     await run(db, "UPDATE tournaments SET status = 'running'");
     for (const action of actions(owner.cookie)) assert.equal(await code(action), '409 ALREADY_STARTED');
     assert.equal(await code(call(team.cookie, 'DELETE', `${path}/registrations/${id}`)), '409 ALREADY_STARTED');
@@ -668,7 +669,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
       if (i === 4) assert.equal(await code(call(owner.cookie, 'POST', `${path}/start`)), '409 WRONG_TEAM_COUNT');
       if (i < 5) await call(owner.cookie, 'PUT', `${path}/registrations/${id}/status`, { status: 'accepted' });
     }
-    assert.equal(await code(call(squads[0]!.cookie, 'POST', `${path}/start`)), '403 NOT_OWNER');
+    assert.equal(await code(call(squads[0]!.cookie, 'POST', `${path}/start`)), '403 NOT_MANAGER');
     assert.equal(await code(call(owner.cookie, 'POST', `${path}/rounds`, { pairs: [] })), '409 NOT_STARTED');
     const { body } = await call<Tournament>(owner.cookie, 'POST', `${path}/start`);
     assert.equal(body.status, 'running');
@@ -1140,7 +1141,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     await act(a, 'POST', '/stages/1/matches/r1m1/reports', maps('A'));
     const withdraw = (withdrawn: unknown) => own('PUT', `/registrations/${teamA}/withdrawal`, { withdrawn });
     assert.equal(await code(withdraw('tak')), '400 INVALID_INPUT');
-    assert.equal(await code(act(a, 'PUT', `/registrations/${teamA}/withdrawal`, { withdrawn: true })), '403 NOT_OWNER');
+    assert.equal(await code(act(a, 'PUT', `/registrations/${teamA}/withdrawal`, { withdrawn: true })), '403 NOT_MANAGER');
     await withdraw(true);
     const out = await match('r1m1');
     assert.deepEqual([out.automatic, out.winner === out.teamB, out.report], [true, true, null]);
@@ -1454,7 +1455,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.equal((await own('PUT', '/stages/1/matches/r2m1/result', series('ABABA'))).body.status, 'finished');
 
     const { a } = await captains('r1m1');
-    assert.equal(await code(act(a, 'PUT', '/stream', { streamUrl: 'https://twitch.tv/x' })), '403 NOT_OWNER');
+    assert.equal(await code(act(a, 'PUT', '/stream', { streamUrl: 'https://twitch.tv/x' })), '403 NOT_MANAGER');
     assert.equal((await own('PUT', '/stream', { streamUrl: 'https://twitch.tv/x' })).body.streamUrl, 'https://twitch.tv/x');
     assert.equal((await own('PUT', '/stream', { streamUrl: '' })).body.streamUrl, null);
   });
@@ -1515,7 +1516,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     for (const bad of [{ address: 'a b' }, { address: 'x:99999' }, { address: 'http://x' }, { rconPassword: '' }, { rconPassword: 'a b' }, { name: '' }]) {
       assert.equal(await add(bad), '400 INVALID_INPUT', JSON.stringify(bad));
     }
-    assert.equal(await add({}, a), '403 NOT_OWNER');
+    assert.equal(await add({}, a), '403 NOT_MANAGER');
     game.state.plugin = false;
     assert.equal(await add({}), '409 NO_MATCHZY');
     game.state.plugin = true;
@@ -1529,7 +1530,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     }
     assert.equal(await code(act(a, 'POST', `${at}/server`, { serverId })), '403 NOT_JUDGE');
     assert.equal(await code(act(a, 'POST', `${at}/server/command`, { action: 'pause' })), '403 NOT_JUDGE');
-    assert.equal(await code(act(judge.cookie, 'DELETE', `/servers/${serverId}`)), '403 NOT_OWNER');
+    assert.equal(await code(act(judge.cookie, 'DELETE', `/servers/${serverId}`)), '403 NOT_MANAGER');
     assert.equal((await own('DELETE', `/servers/${serverId}`)).body.servers.length, 0);
 
     // Poza własnym komputerem strona nie łączy się z siecią prywatną.
@@ -1815,7 +1816,7 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     const one = '/stages/1/matches/r1m1';
     const two = '/stages/1/matches/r1m2';
     assert.equal(await code(act(outsider.cookie, 'PUT', `${one}/result`, maps('A'))), '403 NOT_JUDGE');
-    assert.equal(await code(act(outsider.cookie, 'PUT', `/judges/${outsider.id}`)), '403 NOT_OWNER');
+    assert.equal(await code(act(outsider.cookie, 'PUT', `/judges/${outsider.id}`)), '403 NOT_MANAGER');
     for (const id of [outsider.id, player.id, captainId]) assert.equal((await own('PUT', `/judges/${id}`)).status, 200);
     await own('PUT', `/judges/${outsider.id}`);
     assert.equal(await code(own('PUT', '/judges/999999')), '404 NOT_FOUND');
@@ -1841,10 +1842,84 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
       ['PUT', `/registrations/${team}/withdrawal`, { withdrawn: true }],
       ['PUT', `/registrations/${team}/players/${player.id}`, { replacementId: outsider.id }],
       ['POST', '/announcements', { text: 'x' }], ['DELETE', `/judges/${player.id}`, undefined],
-    ] as const) assert.equal(await code(act(outsider.cookie, method, suffix, body)), '403 NOT_OWNER', suffix);
+    ] as const) assert.equal(await code(act(outsider.cookie, method, suffix, body)), '403 NOT_MANAGER', suffix);
     assert.equal((await own('DELETE', `/judges/${outsider.id}`)).status, 200);
     assert.equal(await code(act(outsider.cookie, 'PUT', `${two}/result`, maps('A'))), '403 NOT_JUDGE');
     assert.equal((await call(outsider.cookie, 'GET', `${path}/history`)).status, 403);
+  });
+
+  test('współorganizator prowadzi turniej, ale go nie usuwa i nie zmienia listy organizatorów', async () => {
+    const owner = await organizer();
+    const helper = await user('pomocnik');
+    const other = await user('inny');
+    const created = await call<Tournament>(owner.cookie, 'POST', '/tournaments', bracket(4));
+    const path = `/tournaments/${created.body.slug}`;
+    const by = (who: { cookie: string }, method: string, suffix: string, data?: object) =>
+      call<Tournament & { error: { code: string } }>(who.cookie, method, path + suffix, data);
+    const seat = `/co-organizers/${helper.id}`;
+
+    // Szkic i wyszukiwarka otwierają się dopiero z rolą.
+    assert.equal(await code(by(helper, 'GET', '')), '404 NOT_FOUND');
+    assert.equal(await code(call(helper.cookie, 'GET', '/people?q=inny')), '403 NOT_ORGANIZER');
+    assert.equal(await code(by(owner, 'PUT', `/co-organizers/${owner.id}`)), '400 INVALID_INPUT');
+    assert.equal(await code(by(owner, 'PUT', '/co-organizers/999999')), '404 NOT_FOUND');
+    await by(owner, 'PUT', `/judges/${helper.id}`);
+    await by(owner, 'PUT', seat);
+    const { body: draft } = await by(owner, 'PUT', seat);
+    assert.deepEqual([draft.coOrganizers.map(({ id }) => id), draft.judges, draft.isOwner], [[helper.id], [], true]);
+    const seen = (await by(helper, 'GET', '')).body;
+    assert.deepEqual([seen.canManage, seen.canJudge, seen.isOwner], [true, true, false]);
+    assert.equal((await call<TournamentSummary[]>(helper.cookie, 'GET', '/tournaments')).body.length, 1);
+    assert.equal((await call<TournamentSummary[]>(other.cookie, 'GET', '/tournaments')).body.length, 0);
+    assert.equal((await call(helper.cookie, 'GET', '/people?q=inny')).status, 200);
+    assert.equal(await code(call(helper.cookie, 'POST', '/tournaments', bracket(4))), '403 NOT_ORGANIZER');
+
+    // Cały turniej prowadzi współorganizator.
+    assert.equal((await by(helper, 'PUT', '', bracket(4))).status, 200);
+    assert.equal((await by(helper, 'POST', '/publish')).status, 200);
+    const squads = new Map<number, Squad>();
+    for (const name of ['A1', 'B2', 'C3', 'D4']) {
+      const team = await squad(name);
+      squads.set(idOf((await by(helper, 'POST', '/teams', { teamId: team.teamId })).body, team), team);
+    }
+    assert.equal((await by(helper, 'POST', '/invites', { note: 'x' })).body.invites.length, 1);
+    const [first] = squads.keys();
+    assert.equal((await by(helper, 'PUT', `/registrations/${first}/check-in`, { checkedIn: true })).status, 200);
+    assert.equal((await by(helper, 'POST', '/announcements', { text: 'Start' })).status, 201);
+    assert.equal(await code(by(helper, 'PUT', `/judges/${owner.id}`)), '400 INVALID_INPUT');
+    assert.equal((await by(helper, 'PUT', `/judges/${other.id}`)).status, 200);
+
+    for (const [method, suffix] of [['DELETE', ''], ['PUT', `/co-organizers/${other.id}`], ['DELETE', seat]] as const) {
+      assert.equal(await code(by(helper, method, suffix)), '403 NOT_OWNER', method + suffix);
+      assert.equal(await code(by(other, method, suffix)), '403 NOT_OWNER', method + suffix);
+    }
+    assert.equal((await by(helper, 'POST', '/start')).status, 200);
+
+    // Tak jak właściciel rozstrzyga też mecz swojej drużyny.
+    const { matches } = (await by(helper, 'GET', '')).body.play[0]!;
+    const captain = squads.get(matches[0]!.teamA!)!;
+    assert.equal((await by(owner, 'PUT', `/co-organizers/${captain.id}`)).status, 200);
+    assert.equal((await by(captain, 'PUT', '/stages/1/matches/r1m1/result', maps('A'))).status, 200);
+    const history = await call<{ actor: string; action: string }[]>(helper.cookie, 'GET', `${path}/history`);
+    assert.deepEqual(history.body.slice(0, 2).map(({ action }) => action), ['result', 'organizer_add']);
+
+    assert.equal((await by(owner, 'DELETE', seat)).body.coOrganizers.length, 1);
+    assert.equal(await code(by(helper, 'PUT', '/stages/1/matches/r1m2/result', maps('A'))), '403 NOT_JUDGE');
+    assert.equal(await code(by(helper, 'POST', '/announcements', { text: 'x' })), '403 NOT_MANAGER');
+    assert.equal((await call(helper.cookie, 'GET', `${path}/history`)).status, 403);
+
+    // Konto współorganizatora z historią zostaje jako pusty wiersz, więc rola musi zniknąć osobno.
+    await by(owner, 'PUT', seat);
+    assert.equal((await removeAccount(helper.cookie)).status, 204);
+    assert.deepEqual((await by(owner, 'GET', '')).body.coOrganizers.map(({ id }) => id), [captain.id]);
+  });
+
+  test('współorganizatorów może być najwyżej pięciu', async () => {
+    const { owner, path } = await published();
+    const add = async (nick: string) => call(owner.cookie, 'PUT', `${path}/co-organizers/${(await user(nick)).id}`);
+    for (const nick of ['p1', 'p2', 'p3', 'p4', 'p5']) assert.equal((await add(nick)).status, 200);
+    assert.equal(await code(add('p6')), '409 TOO_MANY_ORGANIZERS');
+    assert.equal((await add('p5')).status, 200);
   });
 
   test('awaryjna zmiana składu działa po starcie, a historia nie przechowuje nicku', async () => {

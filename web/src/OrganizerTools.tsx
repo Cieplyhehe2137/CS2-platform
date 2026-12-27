@@ -8,13 +8,14 @@ import { PeopleSearch } from './PeopleSearch.tsx';
 import type { PlayProps } from './play-helpers.tsx';
 import { Avatar, useSession } from './session.tsx';
 
-/** Ogłoszenia, sędziowie i awaryjna zmiana składu; przed startem i w trakcie turnieju. */
+/** Ogłoszenia, współorganizatorzy, sędziowie i awaryjna zmiana składu; przed startem i w trakcie turnieju. */
 export function OrganizerTools({ tournament, busy, change }: PlayProps) {
   const accepted = tournament.registrations.filter((entry) => entry.status === 'accepted');
   return (
     <>
       <Announcements tournament={tournament} busy={busy} change={change} />
       <Stream key={tournament.streamUrl} tournament={tournament} busy={busy} change={change} />
+      {tournament.isOwner && <CoOrganizers tournament={tournament} busy={busy} change={change} />}
       <Judges tournament={tournament} busy={busy} change={change} />
       {tournament.mapPool && <Servers tournament={tournament} busy={busy} change={change} />}
       {accepted.length > 0 && tournament.status !== 'finished' && <RosterChange teams={accepted} busy={busy} change={change} />}
@@ -65,26 +66,47 @@ function Stream({ tournament, busy, change }: PlayProps) {
   );
 }
 
+const CO_ORGANIZER_HINT = 'Współorganizator może w tym turnieju wszystko to, co Ty, także rozstrzygać mecze, w których sam gra. Nie może tylko usunąć turnieju ani zmieniać tej listy.';
+
+function CoOrganizers({ tournament, busy, change }: PlayProps) {
+  return (
+    <StaffList title="Współorganizatorzy" hint={CO_ORGANIZER_HINT} people={tournament.coOrganizers} path="/co-organizers"
+      addLabel="Dodaj współorganizatora" removeQuestion="Odebrać rolę współorganizatora" tournament={tournament} busy={busy} change={change} />
+  );
+}
+
 function Judges({ tournament, busy, change }: PlayProps) {
+  return (
+    <StaffList title="Sędziowie" hint="Sędzia wpisuje wyniki, rozstrzyga spory, cofa veto i ustala terminy meczów. Nie może sędziować meczu swojej drużyny ani zmieniać turnieju."
+      people={tournament.judges} path="/judges" addLabel="Dodaj sędziego" removeQuestion="Odebrać rolę sędziego" tournament={tournament} busy={busy} change={change} />
+  );
+}
+
+function StaffList({ title, hint, people, path, addLabel, removeQuestion, tournament, busy, change }: PlayProps & {
+  title: string; hint: string; people: Pick<Person, 'id' | 'nick' | 'avatar'>[]; path: string; addLabel: string; removeQuestion: string;
+}) {
   const { user } = useSession();
+  const taken = (id: number) => (id === user?.id ? 'To Ty'
+    : people.some((entry) => entry.id === id) ? 'Już na liście'
+      : tournament.coOrganizers.some((entry) => entry.id === id) ? 'Jest organizatorem' : null);
   return (
     <details>
-      <summary>Sędziowie ({tournament.judges.length})</summary>
-      <p className="muted">Sędzia wpisuje wyniki, rozstrzyga spory, cofa veto i ustala terminy meczów. Nie może sędziować meczu swojej drużyny ani zmieniać turnieju.</p>
+      <summary>{title} ({people.length})</summary>
+      <p className="muted">{hint}</p>
       <ul className="list">
-        {tournament.judges.map((judge) => (
-          <li key={judge.id} className="row">
-            <Avatar src={judge.avatar} name={judge.nick} />
-            <span className="nick grow">{judge.nick}</span>
+        {people.map((entry) => (
+          <li key={entry.id} className="row">
+            <Avatar src={entry.avatar} name={entry.nick} />
+            <span className="nick grow">{entry.nick}</span>
             <button className="quiet danger" disabled={busy}
-              onClick={() => window.confirm(`Odebrać rolę sędziego: ${judge.nick}?`) && change('DELETE', `/judges/${judge.id}`)}>Usuń</button>
+              onClick={() => window.confirm(`${removeQuestion}: ${entry.nick}?`) && change('DELETE', `${path}/${entry.id}`)}>Usuń</button>
           </li>
         ))}
       </ul>
-      <PeopleSearch<Person> path="/people" label="Dodaj sędziego" actions={(person, clear) => (
-        tournament.judges.some((judge) => judge.id === person.id) || person.id === user?.id
-          ? <span className="muted small">{person.id === user?.id ? 'To Ty' : 'Już jest sędzią'}</span>
-          : <button className="quiet" disabled={busy} onClick={async () => { if (await change('PUT', `/judges/${person.id}`)) clear(); }}>Dodaj</button>
+      <PeopleSearch<Person> path="/people" label={addLabel} actions={(person, clear) => (
+        taken(person.id)
+          ? <span className="muted small">{taken(person.id)}</span>
+          : <button className="quiet" disabled={busy} onClick={async () => { if (await change('PUT', `${path}/${person.id}`)) clear(); }}>Dodaj</button>
       )} />
     </details>
   );
