@@ -1,19 +1,22 @@
 import { Link } from 'react-router-dom';
 import { Avatar } from './session.tsx';
-import { MatchGrid, roundsOf } from './play-helpers.tsx';
+import { MatchGrid, roundsOf, stageName } from './play-helpers.tsx';
 import type { PlayProps } from './play-helpers.tsx';
+import type { StageView } from '../../src/shared/play.ts';
 
 const STATUS = { active: 'Gra dalej', advanced: 'Awans', eliminated: 'Odpada' };
 
-export function SwissTab(props: PlayProps) {
+/** Najpierw faza, która trwa. */
+export const SwissTab = (props: PlayProps) => props.tournament.play.filter((stage) => stage.format === 'swiss').toReversed()
+  .map((stage) => <SwissStage key={stage.position} {...props} stage={stage} />);
+
+function SwissStage({ stage, ...props }: PlayProps & { stage: StageView }) {
   const { tournament } = props;
-  const stage = tournament.play.find((entry) => entry.format === 'swiss');
-  if (!stage) return null;
   const teams = new Map(tournament.registrations.map((entry) => [entry.id, entry.team]));
   const target = stage.standings.length === 16 ? 3 : 2;
   return (
     <section>
-      <h2>Tabela Swiss</h2>
+      <h2>{stageName(tournament, stage)}</h2>
       <p className="muted">Awans dają {target} wygrane, a {target} porażki eliminują. Buchholz to suma bilansów rywali: im wyższy, tym trudniejsza droga.</p>
       <div className="table-wrap">
         <table>

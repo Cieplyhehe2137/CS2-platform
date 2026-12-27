@@ -284,7 +284,7 @@ async function rehearse() {
   passed(`${pairs.length} meczów w 5 rundach bez powtórek, 8 drużyn awansowało, tabela zgadza się z własnym rachunkiem`);
 
   step('3. Playoffy');
-  await ok(organizer, 'POST', `${path}/playoffs`, { registrationIds: state.playoffSeeds });
+  await ok(organizer, 'POST', `${path}/next-stage`, { registrationIds: state.nextSeeds });
   await playOpen(2);
   const semifinal = matchesOf(2).find((match) => match.round === 2)!;
   await dispute(2, semifinal);

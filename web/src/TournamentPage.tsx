@@ -41,7 +41,7 @@ function decisions(tournament: Tournament): number {
     return !tournament.canManage ? 0 : tournament.registrations.filter((entry) => entry.status === 'pending').length;
   }
   const urgent = tournament.play.flatMap((stage) => stage.matches).filter((match) => match.canJudge && (match.report?.disputed || match.room.call)).length;
-  return urgent + (tournament.proposal ? 1 : 0) + (tournament.playoffSeeds ? 1 : 0);
+  return urgent + (tournament.proposal ? 1 : 0) + (tournament.nextSeeds ? 1 : 0);
 }
 
 function Announcements({ entries }: { entries: Tournament['announcements'] }) {
@@ -68,7 +68,7 @@ export function TournamentPage() {
   if (!tournament) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">Wczytuję…</p>;
 
   const started = tournament.status === 'running' || tournament.status === 'finished';
-  const has = (format: string) => started && tournament.stages.some((stage) => stage.format === format);
+  const has = (format: string) => tournament.play.some((stage) => stage.format === format);
   const props = { tournament, busy, change };
   const accepted = tournament.registrations.filter((entry) => entry.status === 'accepted');
   const waiting = tournament.canJudge ? decisions(tournament) : 0;
@@ -77,7 +77,7 @@ export function TournamentPage() {
     { id: 'drabinka', name: 'Drabinka', show: started && tournament.stages.some(isBracketConfig), view: <BracketTab {...props} /> },
     {
       id: 'grupy', show: has('groups'), view: <GroupsTab {...props} />,
-      name: tournament.stages.some((stage) => stage.format === 'groups' && stage.groups === 1) ? 'Tabela' : 'Grupy',
+      name: tournament.stages.every((stage) => stage.format !== 'groups' || stage.groups === 1) ? 'Tabela' : 'Grupy',
     },
     { id: 'tabela', name: 'Tabela Swiss', show: has('swiss'), view: <SwissTab {...props} /> },
     { id: 'mecze', name: 'Mecze', show: started, view: <MatchesTab {...props} /> },

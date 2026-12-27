@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
-import { EngineError } from '../src/engine/index.ts';
-import type { BestOf, EngineErrorCode, MatchResult, Side } from '../src/engine/index.ts';
+import { createDoubleElimination, createNextStage, createSingleElimination, EngineError } from '../src/engine/index.ts';
+import type {
+  BestOf, BracketState, EngineErrorCode, MatchResult, QualifierState, Side, SingleEliminationOptions, SingleEliminationState,
+} from '../src/engine/index.ts';
 
 export const teams = (count: number) => Array.from({ length: count }, (_, i) => `T${i + 1}`);
+
+type PlayoffOptions<Format> = Partial<SingleEliminationOptions> & { format?: Format };
+/** Drabinka z awansujących; `teams` to własne rozstawienie organizatora. */
+export function createPlayoffs(qualifier: QualifierState, options?: PlayoffOptions<'single_elimination'>): SingleEliminationState;
+export function createPlayoffs(qualifier: QualifierState, options: PlayoffOptions<BracketState['format']>): BracketState;
+export function createPlayoffs(qualifier: QualifierState, options: PlayoffOptions<BracketState['format']> = {}): BracketState {
+  const { format = 'single_elimination', teams: order, ...rest } = options;
+  const create = format === 'double_elimination' ? createDoubleElimination : createSingleElimination;
+  return createNextStage(qualifier, { format }, (qualified): BracketState => create({ ...rest, teams: qualified }), order && [...order]);
+}
 
 export function win(side: Side, bestOf: BestOf = 1): MatchResult {
   const map = side === 'A' ? { a: 13, b: 7 } : { a: 7, b: 13 };

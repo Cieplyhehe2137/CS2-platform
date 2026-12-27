@@ -6,7 +6,7 @@ import type { BestOf } from '../engine/index.ts';
 import { MAX_PLAYERS } from '../shared/api.ts';
 import type { MemberRole } from '../shared/api.ts';
 import { MAPS } from '../shared/cs2.ts';
-import { allowsTeamCount, isBracketConfig } from '../shared/tournament.ts';
+import { allowsTeamCount, isBracketConfig, MAX_STAGES } from '../shared/tournament.ts';
 import type { StageConfig } from '../shared/tournament.ts';
 import { POOL_SIZE } from '../shared/veto.ts';
 import { assertNotBanned } from './admin.ts';
@@ -58,12 +58,11 @@ function stagesField(value: unknown): StageConfig[] {
     }
     throw invalid('Nieznany format.');
   });
-  const layout = stages.map((stage) => (isBracketConfig(stage) ? 'bracket' : stage.format)).join('+');
-  if (!['bracket', 'swiss', 'swiss+bracket', 'groups', 'groups+bracket'].includes(layout)) {
-    throw invalid('Nieobsługiwany układ faz.');
-  }
-  if (stages.length === 1 && stages[0]!.format === 'groups' && stages[0]!.advance !== 1) {
-    throw invalid('Bez playoffów każda grupa ma jednego zwycięzcę.');
+  if (stages.length < 1 || stages.length > MAX_STAGES) throw invalid(`Turniej może mieć od 1 do ${MAX_STAGES} faz.`);
+  if (stages.slice(0, -1).some(isBracketConfig)) throw invalid('Drabinka może być tylko ostatnią fazą.');
+  const last = stages.at(-1)!;
+  if (last.format === 'groups' && last.advance !== 1) {
+    throw invalid('W ostatniej fazie każda grupa ma jednego zwycięzcę.');
   }
   return stages;
 }

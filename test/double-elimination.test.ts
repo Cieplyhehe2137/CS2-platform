@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createDoubleElimination, createGroups, createPlayoffs, doubleEliminationMatches, doubleEliminationPodium,
-  groupMatches, playoffsMatchQualifier, qualifiedTeams, setDoubleEliminationWithdrawal,
+  createDoubleElimination, createGroups, doubleEliminationMatches, doubleEliminationPodium,
+  groupMatches, matchesQualifier, qualifiedTeams, setDoubleEliminationWithdrawal,
   setGroupsWithdrawal, updateDoubleElimination, updateGroups,
 } from '../src/engine/index.ts';
 import type { BracketMatch, DoubleEliminationState, Side } from '../src/engine/index.ts';
-import { random, teams, throwsCode, win } from './helpers.ts';
+import { createPlayoffs, random, teams, throwsCode, win } from './helpers.ts';
 
 const seedOf = (team: string | null) => Number(team!.slice(1));
 const get = (state: DoubleEliminationState, id: string) => doubleEliminationMatches(state).find((match) => match.id === id)!;
@@ -117,7 +117,7 @@ test('playoffy po grupach mogą być Double Elimination', () => {
   const playoffs = createPlayoffs(setGroupsWithdrawal(groups, out, true), { format: 'double_elimination', finalBestOf: 5 });
   assert.ok(playoffs.format === 'double_elimination');
   assert.deepEqual([playoffs.finalBestOf, playoffs.withdrawn], [5, [out]]);
-  assert.equal(playoffsMatchQualifier(groups, playoffs), true);
+  assert.equal(matchesQualifier(groups, playoffs), true);
   assert.equal(createPlayoffs(groups).format, 'single_elimination');
 });
 

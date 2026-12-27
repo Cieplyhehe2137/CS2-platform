@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { MatchResult } from '../../src/engine/match.ts';
+import { isBracketConfig } from '../../src/shared/tournament.ts';
 import type { HistoryEntry, RoundProposalView } from '../../src/shared/play.ts';
 import { api, messageOf } from './api.ts';
-import { formatDate } from './format.ts';
+import { describeStage, formatDate } from './format.ts';
+import { GroupSplit } from './GroupSplit.tsx';
 import { MatchCard } from './MatchCard.tsx';
 import type { Change } from './MatchCard.tsx';
 import { OrganizerTools } from './OrganizerTools.tsx';
@@ -14,7 +16,7 @@ type NameOf = (team: number | null) => string;
 
 export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
   const nameOf = teamNames(tournament);
-  const { proposal, playoffSeeds } = tournament;
+  const { proposal, nextSeeds } = tournament;
   const judged = tournament.play.flatMap((stage) => stage.matches
     .filter((match) => match.canJudge)
     .map((match) => ({ stage: stage.position, match })));
@@ -37,10 +39,10 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
         </>
       )}
       {proposal && (
-        <RoundEditor key={JSON.stringify(proposal)} proposal={proposal} standings={tournament.play[0]!.standings}
+        <RoundEditor key={JSON.stringify(proposal)} proposal={proposal} standings={tournament.play.at(-1)!.standings}
           nameOf={nameOf} busy={busy} change={change} />
       )}
-      {playoffSeeds && <PlayoffEditor key={playoffSeeds.join()} seeds={playoffSeeds} isSwiss={tournament.stages[0]!.format === 'swiss'} nameOf={nameOf} busy={busy} change={change} />}
+      {nextSeeds && <NextStageEditor key={nextSeeds.join()} seeds={nextSeeds} tournament={tournament} busy={busy} change={change} />}
       {reported.length > 0 && (
         <>
           <h3>Zgłoszone wyniki</h3>
@@ -51,7 +53,7 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
           </div>
         </>
       )}
-      {!proposal && !playoffSeeds && reported.length === 0 && calls.length === 0 && (
+      {!proposal && !nextSeeds && reported.length === 0 && calls.length === 0 && (
         <p className="muted">Nic nie czeka na Twoją decyzję. Wyniki i terminy zmienisz po kliknięciu meczu.</p>
       )}
       {tournament.canManage && <OrganizerTools tournament={tournament} busy={busy} change={change} />}
@@ -122,15 +124,21 @@ function RoundEditor({ proposal, standings, nameOf, busy, change }: {
   );
 }
 
-function PlayoffEditor({ seeds, isSwiss, nameOf, busy, change }: { seeds: number[]; isSwiss: boolean; nameOf: NameOf; busy: boolean; change: Change }) {
+function NextStageEditor({ seeds, tournament, busy, change }: PlayProps & { seeds: number[] }) {
+  const nameOf = teamNames(tournament);
+  const position = tournament.play.length + 1;
+  const next = tournament.stages[position - 1]!;
+  const source = tournament.stages[position - 2]!;
+  const goal = isBracketConfig(next) ? 'playoffy' : `fazę ${position}`;
   const [order, setOrder] = useState(seeds);
   const move = (from: number, to: number) => setOrder(moved(order, from, to));
   return (
     <div className="card">
-      <strong>Rozstawienie playoffów</strong>
+      <strong>{isBracketConfig(next) ? 'Rozstawienie playoffów' : `Rozstawienie fazy ${position}: ${describeStage(next)}`}</strong>
       <p className="muted small">
-        {isSwiss ? 'Kolejność wynika z tabeli Swiss.' : 'Najpierw zwycięzcy grup. Drużyny z jednej grupy trafiają na siebie jak najpóźniej.'}
-        {' '}Numer 1 zaczyna z najniżej rozstawionym.
+        {source.format === 'swiss' ? 'Kolejność wynika z tabeli Swiss.' : 'Najpierw zwycięzcy grup. Drużyny z jednej grupy trafiają na siebie jak najpóźniej.'}
+        {isBracketConfig(next) && ' Numer 1 zaczyna z najniżej rozstawionym.'}
+        {next.format === 'swiss' && ` W pierwszej rundzie numer 1 zagra z numerem ${order.length / 2 + 1}.`}
       </p>
       <ol>
         {order.map((team, index) => (
@@ -142,7 +150,8 @@ function PlayoffEditor({ seeds, isSwiss, nameOf, busy, change }: { seeds: number
           </li>
         ))}
       </ol>
-      <button disabled={busy} onClick={() => change('POST', '/playoffs', { registrationIds: order })}>Rozpocznij playoffy</button>
+      {next.format === 'groups' && next.groups > 1 && <GroupSplit names={order.map(nameOf)} groups={next.groups} />}
+      <button disabled={busy} onClick={() => change('POST', '/next-stage', { registrationIds: order })}>Rozpocznij {goal}</button>
     </div>
   );
 }
@@ -150,6 +159,8 @@ function PlayoffEditor({ seeds, isSwiss, nameOf, busy, change }: { seeds: number
 const ACTIONS: Record<string, string> = {
   start: 'Start turnieju',
   publish_round: 'Opublikowanie rundy',
+  start_stage: 'Start następnej fazy',
+  // Wpisy sprzed turniejów z trzema fazami.
   start_playoffs: 'Start playoffów',
   report: 'Zgłoszenie wyniku',
   confirm: 'Potwierdzenie wyniku',
@@ -204,7 +215,7 @@ function History({ tournament }: { tournament: PlayProps['tournament'] }) {
           return (
             <li key={id}>
               <span className="muted">{formatDate(createdAt)} · {actor}</span><br />
-              {[ACTIONS[action] ?? action, details.round && `runda ${details.round}`, teams.join(' - '), details.players?.join(' → '), change, details.note]
+              {[ACTIONS[action] ?? action, (tournament.stages.length > 2 || action === 'start_stage') && details.stage && `faza ${details.stage}`, details.round && `runda ${details.round}`, teams.join(' - '), details.players?.join(' → '), change, details.note]
                 .filter(Boolean).join(' · ')}
             </li>
           );

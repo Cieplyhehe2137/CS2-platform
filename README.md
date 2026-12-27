@@ -187,8 +187,9 @@ z nim rozjechać. Każda operacja zwraca nowy stan albo rzuca `EngineError` z ko
 - **Grupy:** 1-16 grup po 3-16 drużyn, każdy z każdym, podział wężykiem z rozstawienia.
   Przy równej liczbie wygranych decydują kolejno: mecze między remisującymi, różnica map,
   różnica rund i rozstawienie. Walkower to wygrana bez straty mapy i bez wpływu na rundy.
-- **Playoffy:** `createPlayoffs` bierze awansujących ze Swiss albo z grup. Drużyny z jednej grupy
-  trafiają na siebie jak najpóźniej (`groupQualifiers`).
+- **Kolejne fazy:** turniej ma od 1 do 3 faz, np. grupy, Swiss i playoffy, a drabinka może być tylko
+  ostatnia. `createNextStage` bierze awansujących z poprzedniej. Drużyny z jednej grupy trafiają
+  na siebie jak najpóźniej, zależnie od formatu następnej fazy (`groupQualifiers`).
 
 ## Zasady, o których trzeba pamiętać
 
@@ -197,6 +198,6 @@ z nim rozjechać. Każda operacja zwraca nowy stan albo rzuca `EngineError` z ko
 - W Swiss taka korekta **usuwa** późniejsze, nierozpoczęte rundy. Trzeba je
   ułożyć od nowa.
 - Gdy wycofały się obie drużyny, mecz przegrywa ta, która zrobiła to pierwsza.
-- Silnik nie blokuje korekty w pierwszej fazie po utworzeniu playoffów. Przed zapisem
-  warstwa wyżej musi sprawdzić `playoffsMatchQualifier` (robi to `saveState`).
+- Silnik nie blokuje korekty w fazie, po której ruszyła już następna. Przed zapisem
+  warstwa wyżej musi sprawdzić `matchesQualifier` (robi to `saveState`).
 - Wynik mapy musi być rozstrzygnięty. Zasady CS2 sprawdza API, nie silnik.
