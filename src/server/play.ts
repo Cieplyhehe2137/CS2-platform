@@ -7,7 +7,7 @@ import { isPossibleScore, MAPS } from '../shared/cs2.ts';
 import type { HistoryEntry } from '../shared/play.ts';
 import { assertNotBanned } from './admin.ts';
 import type { AuditDetails } from './audit.ts';
-import { allowsTeamCount } from '../shared/tournament.ts';
+import { allowsTeamCount, splitByStage } from '../shared/tournament.ts';
 import type { Veto, VetoMove } from '../shared/veto.ts';
 import { currentUser } from './auth.ts';
 import { fromJson, rows, run } from './db.ts';
@@ -68,7 +68,7 @@ export function playRouter(db: Db): Router {
         SELECT p.user_id AS userId FROM registration_players p JOIN registrations r ON r.id = p.registration_id
         WHERE r.tournament_id = ? AND r.status = 'accepted'`, [tournament.id]);
       await assertNotBanned(tx, players.map((player) => player.userId));
-      const state = createStage(first.config, accepted.map(({ id }) => String(id)));
+      const state = createStage(first.config, splitByStage(stages.map((stage) => stage.config), accepted.map(({ id }) => String(id)))[0]!);
       await run(tx, `DELETE p FROM registration_players p JOIN registrations r ON r.id = p.registration_id
         WHERE r.tournament_id = ? AND r.status = 'pending'`, [tournament.id]);
       const pending = await rows<{ id: number }>(tx,
@@ -116,7 +116,7 @@ export function playRouter(db: Db): Router {
       if (!current || isBracket(current) || !next) {
         throw new HttpError(409, 'NO_NEXT_STAGE', 'Nie ma teraz fazy do rozpoczęcia.');
       }
-      const state = createNextStage(current, next.config, (teams) => createStage(next.config, teams), order.map(String));
+      const state = createNextStage(current, next.config, (teams) => createStage(next.config, teams), order.map(String), next.joiners);
       await saveState(tx, tournament.id, stages, next, state);
       await log(tx, tournament.id, user, 'start_stage', { stage: next.position });
     }, 'play'));
@@ -157,6 +157,10 @@ export function playRouter(db: Db): Router {
       const stages = await loadStages(tx, tournament.id);
       const stage = stages.findLast((candidate) => candidate.state !== null)!;
       const team = String(registration.id);
+      const waiting = stages.find(({ joiners, state }) => !state && joiners.includes(team));
+      if (waiting) {
+        throw new HttpError(409, 'NOT_PLAYING_YET', `Ta drużyna zaczyna od fazy ${waiting.position}. Wycofasz ją, gdy ta faza ruszy.`);
+      }
       await saveState(tx, tournament.id, stages, stage, withdrawIn(stage.state!, team, withdrawn));
       await log(tx, tournament.id, user, withdrawn ? 'withdraw' : 'restore', { teams: await teamNames(tx, [team]) });
     }, 'play'));

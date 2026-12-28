@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { groupName } from '../../src/shared/play.ts';
 import type { StageView } from '../../src/shared/play.ts';
 import { isBracketConfig } from '../../src/shared/tournament.ts';
+import { GroupBracketsStage } from './GroupBracketsStage.tsx';
 import { MatchGrid, roundsOf, stageName } from './play-helpers.tsx';
 import type { PlayProps } from './play-helpers.tsx';
 import { Avatar } from './session.tsx';
@@ -9,8 +10,9 @@ import { Avatar } from './session.tsx';
 const signed = (value: number) => (value > 0 ? `+${value}` : String(value));
 
 /** Najpierw faza, która trwa. */
-export const GroupsTab = (props: PlayProps) => props.tournament.play.filter((stage) => stage.format === 'groups').toReversed()
-  .map((stage) => <GroupStage key={stage.position} {...props} stage={stage} />);
+export const GroupsTab = (props: PlayProps) => props.tournament.play.filter((stage) => stage.format === 'groups' || stage.format === 'group_brackets').toReversed()
+  .map((stage) => (stage.format === 'groups'
+    ? <GroupStage key={stage.position} {...props} stage={stage} /> : <GroupBracketsStage key={stage.position} {...props} stage={stage} />));
 
 function GroupStage({ stage, ...props }: PlayProps & { stage: StageView }) {
   const { tournament } = props;

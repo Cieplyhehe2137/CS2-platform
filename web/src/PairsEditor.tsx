@@ -26,8 +26,13 @@ export function PairsEditor({ tournament, arrangement, busy, change }: PlayProps
       {nameOf(team)}
     </button>
   );
-  const seats = bracketOrder(2 ** Math.ceil(Math.log2(order.length))).map((seed) => order[seed - 1]);
-  const pairs = seats.flatMap((team, index) => (index % 2 === 0 ? [[team!, seats[index + 1]] as const] : []));
+  const hasGroups = config.format === 'groups' || config.format === 'group_brackets';
+  const pairsOf = (entries: number[]) => {
+    const seats = bracketOrder(2 ** Math.ceil(Math.log2(entries.length))).map((seed) => entries[seed - 1]);
+    return seats.flatMap((team, index) => (index % 2 === 0 ? [[team!, seats[index + 1]] as const] : [])).map(([a, b]) => (
+      <div className="pair" key={a}>{button(a)} - {b === undefined ? <span className="muted">wolny los</span> : button(b)}</div>
+    ));
+  };
   return (
     <details>
       <summary>Zmiana par{changed && ' (niezapisana)'}</summary>
@@ -37,13 +42,10 @@ export function PairsEditor({ tournament, arrangement, busy, change }: PlayProps
           ? ' Zamiana w tej samej grupie zmienia tylko kolejność jej meczów. Drużyna, która zaczęła już grać, zostaje na miejscu.'
           : ' Dalsze rundy wynikają z wyników. Drużyna, która zaczęła już grać, zostaje na miejscu.'}
       </p>
-      {config.format === 'groups'
-        ? splitIntoGroups(order, config.groups).map((entries, index) => (
-          <div className="pair" key={index}><strong>{groupName(index + 1)}</strong>{entries.map(button)}</div>
-        ))
-        : pairs.map(([a, b]) => (
-          <div className="pair" key={a}>{button(a)} - {b === undefined ? <span className="muted">wolny los</span> : button(b)}</div>
-        ))}
+      {!hasGroups ? pairsOf(order) : splitIntoGroups(order, config.groups).map((entries, index) => (config.format === 'groups'
+        ? <div className="pair" key={index}><strong>{groupName(index + 1)}</strong>{entries.map(button)}</div>
+        : <div key={index}>{config.groups > 1 && <strong>{groupName(index + 1)}</strong>}{pairsOf(entries)}</div>
+      ))}
       {changed && (
         <>
           <p>Terminy meczów zostaną na swoich miejscach. Rozpoczęte veto, gotowość, propozycje terminów i dane serwera przepadną w meczach, w których zmienią się drużyny.</p>

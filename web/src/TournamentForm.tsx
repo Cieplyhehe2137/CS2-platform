@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ACTIVE_DUTY, MAPS } from '../../src/shared/cs2.ts';
+import { PRESETS } from '../../src/shared/presets.ts';
 import { allowedTeamCounts } from '../../src/shared/tournament.ts';
 import type { StageConfig, Tournament, TournamentSettings } from '../../src/shared/tournament.ts';
 import { POOL_SIZE } from '../../src/shared/veto.ts';
@@ -61,6 +62,17 @@ export function TournamentForm({ tournament, onSaved }: {
       <label>
         Nazwa turnieju
         <input value={name} onChange={(e) => setName(e.target.value)} minLength={2} maxLength={60} required />
+      </label>
+      <label>
+        Gotowy układ, jak na dużych turniejach (opcjonalnie)
+        <select value="" onChange={(e) => {
+          const preset = PRESETS[Number(e.target.value)]!;
+          setDraft(preset.stages);
+          setMaxTeams(preset.teams);
+        }}>
+          <option value="" disabled>Wybierz albo ustaw fazy samodzielnie</option>
+          {PRESETS.map((preset, index) => <option key={preset.name} value={index}>{preset.name} ({preset.teams} drużyn{preset.teams % 10 === 2 || preset.teams % 10 === 4 ? 'y' : ''})</option>)}
+        </select>
       </label>
       <StagesField stages={stages} onChange={setDraft} />
       <div className="grid">

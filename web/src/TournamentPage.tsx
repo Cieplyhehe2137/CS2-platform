@@ -91,6 +91,12 @@ function Ranked({ tournament: { ranked }, busy, change }: PlayProps) {
   );
 }
 
+function groupsTabName({ stages }: Tournament): string {
+  const kinds = stages.flatMap((stage) => (stage.format === 'groups' || stage.format === 'group_brackets'
+    ? [stage.groups > 1 ? 'Grupy' : stage.format === 'groups' ? 'Tabela' : 'Kwalifikacje'] : []));
+  return new Set(kinds).size === 1 ? kinds[0]! : 'Grupy';
+}
+
 export function TournamentPage() {
   const { slug = '', tab = '' } = useParams();
   const { user } = useSession();
@@ -109,8 +115,8 @@ export function TournamentPage() {
     { id: '', name: 'Przegląd', show: true, view: <OverviewTab {...props} /> },
     { id: 'drabinka', name: 'Drabinka', show: started && tournament.stages.some(isBracketConfig), view: <BracketTab {...props} /> },
     {
-      id: 'grupy', show: has('groups'), view: <GroupsTab {...props} />,
-      name: tournament.stages.every((stage) => stage.format !== 'groups' || stage.groups === 1) ? 'Tabela' : 'Grupy',
+      id: 'grupy', show: has('groups') || has('group_brackets'), view: <GroupsTab {...props} />,
+      name: groupsTabName(tournament),
     },
     { id: 'tabela', name: 'Tabela Swiss', show: has('swiss'), view: <SwissTab {...props} /> },
     { id: 'mecze', name: 'Mecze', show: started, view: <MatchesTab {...props} /> },

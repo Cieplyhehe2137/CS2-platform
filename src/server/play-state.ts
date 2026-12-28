@@ -1,15 +1,17 @@
 import type { PoolConnection } from 'mysql2/promise';
 import {
-  bracketPodium, createDoubleElimination, createGroups, createSingleElimination, createSwiss, doubleEliminationMatches, groupMatches, groupStandings,
+  bracketPodium, createDoubleElimination, createGroupBrackets, createGroups, createSingleElimination, createSwiss, doubleEliminationMatches, groupBracketMatches, groupBracketStandings,
+  groupMatches, groupStandings,
   isBracket, isQualifierFinished,
-  matchesQualifier, proposeSwissRound, qualifiedTeams, setDoubleEliminationWithdrawal,
+  matchesQualifier, proposeSwissRound, qualifiedTeams, setDoubleEliminationWithdrawal, setGroupBracketsWithdrawal,
   setGroupsWithdrawal, setSingleEliminationWithdrawal, setSwissWithdrawal, singleEliminationMatches, swissMatches, swissStandings,
-  updateDoubleElimination, updateGroups, updateSingleElimination, updateSwiss,
+  updateDoubleElimination, updateGroupBrackets, updateGroups, updateSingleElimination, updateSwiss,
 } from '../engine/index.ts';
 import type {
   BracketMatch, BracketState, GroupMatch, Match, MatchAction, MatchResult, QualifierState, Side,
 } from '../engine/index.ts';
 import type { ReportView, StageView, StandingView } from '../shared/play.ts';
+import { splitByStage } from '../shared/tournament.ts';
 import type { StageConfig, Tournament } from '../shared/tournament.ts';
 import { readVeto } from '../shared/veto.ts';
 import type { Veto, VetoMove } from '../shared/veto.ts';
@@ -29,6 +31,8 @@ export interface Stage {
   position: number;
   config: StageConfig;
   state: StageState | null;
+  /** Drużyny, które zaczynają turniej dopiero od tej fazy. */
+  joiners: string[];
 }
 
 export interface OpenReport {
@@ -45,15 +49,21 @@ export async function loadStages(db: Queryable, tournamentId: number): Promise<S
   const found = await rows<{ id: number; position: number; format: string; config: object; state: StageState | null }>(
     db, 'SELECT id, position, format, config, state FROM stages WHERE tournament_id = ? ORDER BY position', [tournamentId],
   );
-  return found.map(({ format, config, state, ...stage }) => ({
-    ...stage, config: { format, ...fromJson(config) } as StageConfig, state: fromJson(state),
+  const stages = found.map(({ format, config, state, ...stage }): Stage => ({
+    ...stage, config: { format, ...fromJson(config) } as StageConfig, state: fromJson(state), joiners: [],
   }));
+  if (stages.every(({ config }) => !config.joining)) return stages;
+  const accepted = await rows<{ id: number }>(db, `
+    SELECT id FROM registrations WHERE tournament_id = ? AND status = 'accepted' ORDER BY seed, id`, [tournamentId]);
+  const split = splitByStage(stages.map(({ config }) => config), accepted.map(({ id }) => String(id)));
+  return stages.map((stage, index) => (index === 0 ? stage : { ...stage, joiners: split[index]! }));
 }
 
 export function createStage(config: StageConfig, teams: string[]): StageState {
   switch (config.format) {
     case 'swiss': return createSwiss({ ...config, teams });
     case 'groups': return createGroups({ ...config, teams });
+    case 'group_brackets': return createGroupBrackets({ ...config, teams });
     case 'single_elimination': return createSingleElimination({ ...config, teams });
     case 'double_elimination': return createDoubleElimination({ ...config, teams });
   }
@@ -63,6 +73,7 @@ export function matchesOf(state: StageState): (Match & Partial<Pick<GroupMatch, 
   switch (state.format) {
     case 'swiss': return swissMatches(state);
     case 'groups': return groupMatches(state);
+    case 'group_brackets': return groupBracketMatches(state);
     case 'single_elimination': return singleEliminationMatches(state);
     case 'double_elimination': return doubleEliminationMatches(state);
   }
@@ -72,6 +83,7 @@ export function updateState(state: StageState, key: string, action: MatchAction)
   switch (state.format) {
     case 'swiss': return updateSwiss(state, key, action);
     case 'groups': return updateGroups(state, key, action);
+    case 'group_brackets': return updateGroupBrackets(state, key, action);
     case 'single_elimination': return updateSingleElimination(state, key, action);
     case 'double_elimination': return updateDoubleElimination(state, key, action);
   }
@@ -81,6 +93,7 @@ export function withdrawIn(state: StageState, team: string, out: boolean): Stage
   switch (state.format) {
     case 'swiss': return setSwissWithdrawal(state, team, out);
     case 'groups': return setGroupsWithdrawal(state, team, out);
+    case 'group_brackets': return setGroupBracketsWithdrawal(state, team, out);
     case 'single_elimination': return setSingleEliminationWithdrawal(state, team, out);
     case 'double_elimination': return setDoubleEliminationWithdrawal(state, team, out);
   }
@@ -97,6 +110,10 @@ function standingsOf(state: StageState): StandingView[] {
   if (state.format === 'groups') {
     return groupStandings(state).map(({ team, wins, losses, status, group, mapDiff, roundDiff }) =>
       ({ team: Number(team), wins, losses, buchholz: 0, status, group, mapDiff, roundDiff }));
+  }
+  if (state.format === 'group_brackets') {
+    return groupBracketStandings(state).map(({ team, wins, losses, status, group, place }) =>
+      ({ team: Number(team), wins, losses, buchholz: 0, status, group, mapDiff: 0, roundDiff: 0, place }));
   }
   return [];
 }
@@ -187,7 +204,7 @@ export async function saveState(
   const [following] = later;
   if (!isBracket(state) && following?.state) {
     const started = later.some((stage) => stage.state && Object.keys(stage.state.records).length > 0);
-    const matching = matchesQualifier(state, following.state);
+    const matching = matchesQualifier(state, following.state, following.joiners);
     if (started && !matching) {
       throw new HttpError(409, 'NEXT_STAGE_STARTED', 'Ta zmiana wpływa na awans, a następna faza już ruszyła. Najpierw zresetuj jej mecze.');
     }
@@ -253,7 +270,7 @@ export async function saveState(
   await reportChanges(tx, tournamentId, next.map((stage, index) => {
     const before = stages[index]!.state;
     return {
-      id: stage.id, position: stage.position, isGroups: stage.config.format === 'groups',
+      id: stage.id, position: stage.position, isGroups: stage.config.format === 'groups', joiners: stage.joiners,
       before: before && matchesOf(before), after: stage.state && matchesOf(stage.state),
     };
   }), winner == null ? winner : String(winner));
@@ -267,7 +284,8 @@ export function winnerOf(last: Stage | undefined): number | null {
     return first === null ? null : Number(first);
   }
   const [first] = qualifiedTeams(last.state);
-  return last.config.format === 'groups' && last.config.groups === 1 && first ? Number(first) : null;
+  const { config } = last;
+  return (config.format === 'groups' || config.format === 'group_brackets') && config.groups * config.advance === 1 && first ? Number(first) : null;
 }
 
 export async function playView(db: Queryable, stages: Stage[], mapPool: string[] | null, viewer: {
@@ -379,7 +397,7 @@ export async function playView(db: Queryable, stages: Stage[], mapPool: string[]
         }
       } else {
         const next = stages.find((stage) => stage.position === position + 1);
-        if (next && !next.state) nextSeeds = qualifiedTeams(state, next.config).map(Number);
+        if (next && !next.state) nextSeeds = [...next.joiners, ...qualifiedTeams(state, next.config)].map(Number);
       }
     }
   }

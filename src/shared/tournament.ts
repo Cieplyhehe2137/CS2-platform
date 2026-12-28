@@ -1,16 +1,25 @@
 import type { MemberRole, Person, TeamSummary } from './api.ts';
+import { fitsGroupBrackets } from '../engine/group-brackets.ts';
+import type { Elimination } from '../engine/group-brackets.ts';
 import { MAX_GROUP_SIZE, MIN_GROUP_SIZE } from '../engine/groups.ts';
 import { MAX_TEAMS, MIN_TEAMS } from '../engine/match.ts';
 import type { BestOf } from '../engine/match.ts';
 import type { RoundProposalView, StageView } from './play.ts';
 
-export type StageConfig =
+type StageFormat =
   | { format: 'swiss'; bestOf: BestOf; decidingBestOf: BestOf }
   /** `advance` drużyn wychodzi z każdej grupy; w ostatniej fazie zawsze jedna, czyli zwycięzca grupy. */
   | { format: 'groups'; bestOf: BestOf; groups: number; advance: number }
+  /** Drabinka w każdej grupie, grana tylko do wyłonienia awansujących; `openingBestOf` dotyczy pierwszej rundy. */
+  | { format: 'group_brackets'; elimination: Elimination; openingBestOf: BestOf; bestOf: BestOf; groups: number; advance: number }
   | { format: 'single_elimination'; bestOf: BestOf; finalBestOf: BestOf; thirdPlace: boolean }
   /** `finalBestOf` dotyczy wielkiego finału, w którym gra się jeden mecz bez przewagi. */
   | { format: 'double_elimination'; bestOf: BestOf; finalBestOf: BestOf };
+
+export type StageConfig = StageFormat & {
+  /** Tyle najwyżej rozstawionych drużyn zaczyna turniej dopiero od tej fazy, jak na Majorach. */
+  joining?: number;
+};
 
 export type BracketConfig = Extract<StageConfig, { finalBestOf: BestOf }>;
 export const isBracketConfig = (stage: StageConfig): stage is BracketConfig => 'finalBestOf' in stage;
@@ -151,12 +160,25 @@ export const MAX_PRIZE_NAME = 40;
 export const MAX_PRIZE = 100;
 export const MAX_IMAGE_BYTES = 1024 * 1024;
 
-export const MAX_STAGES = 3;
+export const MAX_STAGES = 4;
+
+/** Drużyny dochodzące w każdej z faz; na pierwszym miejscu te, które zaczynają od początku. `teams` w kolejności rozstawienia. */
+export function splitByStage<T>(stages: readonly StageConfig[], teams: readonly T[]): T[][] {
+  let left = [...teams];
+  const split = stages.map((): T[] => []);
+  for (let index = stages.length - 1; index > 0; index--) {
+    split[index] = left.slice(0, stages[index]!.joining ?? 0);
+    left = left.slice(split[index]!.length);
+  }
+  split[0] = left;
+  return split;
+}
 
 /** Ile drużyn przejdzie dalej, gdy do fazy wejdzie `count`; null, gdy przy tylu faza nie ruszy. */
 function advancing(stage: StageConfig, count: number): number | null {
   if (!Number.isInteger(count) || count < MIN_TEAMS || count > MAX_TEAMS) return null;
   if (stage.format === 'swiss') return count === 8 || count === 16 ? count / 2 : null;
+  if (stage.format === 'group_brackets') return fitsGroupBrackets(count, stage) ? stage.groups * stage.advance : null;
   if (stage.format !== 'groups') return 1;
   const smallest = Math.floor(count / stage.groups);
   if (smallest < MIN_GROUP_SIZE || smallest <= stage.advance || Math.ceil(count / stage.groups) > MAX_GROUP_SIZE) return null;
@@ -172,8 +194,9 @@ export interface Misfit {
 
 /** Pierwsza faza, która nie ruszy, gdy turniej zacznie `count` drużyn. */
 export function findMisfit(stages: readonly StageConfig[], count: number): Misfit | null {
-  let teams = count;
+  let teams = count - stages.reduce((sum, { joining = 0 }) => sum + joining, 0);
   for (const [index, stage] of stages.entries()) {
+    teams += stage.joining ?? 0;
     const next = advancing(stage, teams);
     if (next === null) return { position: index + 1, teams };
     teams = next;

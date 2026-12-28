@@ -83,6 +83,8 @@ export interface StandingView {
   group: number | null;
   mapDiff: number;
   roundDiff: number;
+  /** Tylko w grupach z drabinką: miejsce w grupie, może być wspólne. */
+  place?: number;
   status: 'active' | 'advanced' | 'eliminated';
 }
 
@@ -139,6 +141,28 @@ export const groupName = (group: number) => `Grupa ${String.fromCharCode(64 + gr
 
 /** Runda jednej z drabinek Double Elimination. */
 export const bracketRoundName = (round: number, rounds: number) => (round === rounds ? 'Finał drabinki' : `Runda ${round}`);
+
+/** Tyle meczów ma runda drabinki, w której pierwsza runda wygranych ma ich `opening`. */
+export const bracketRoundSize = (bracket: 'upper' | 'lower', round: number, opening: number) =>
+  opening / 2 ** (bracket === 'upper' ? round - 1 : Math.ceil(round / 2));
+
+/**
+ * Nazwa meczu w grupie z drabinką; `matches` to mecze tej samej grupy.
+ * Cztery drużyny i dwa awanse to układ GSL, w którym każdy mecz ma swoją nazwę.
+ */
+export function groupBracketMatchName({ bracket, round }: MatchView, matches: readonly MatchView[]): string {
+  if (bracket !== 'upper' && bracket !== 'lower') return 'Finał grupy';
+  const of = (part: MatchView['bracket']) => matches.filter((other) => other.bracket === part);
+  const rounds = (part: MatchView['bracket']) => Math.max(0, ...of(part).map((other) => other.round));
+  const opening = of('upper').filter((other) => other.round === 1).length;
+  if (opening === 2 && rounds('lower') === 2 && of('final').length === 0) {
+    return { upper: ['Mecz otwarcia', 'Mecz wygranych'], lower: ['Mecz o przetrwanie', 'Mecz decydujący'] }[bracket][round - 1]!;
+  }
+  const isLast = round > 1 && round === rounds(bracket) && bracketRoundSize(bracket, round, opening) === 1;
+  if (rounds('lower') === 0) return isLast ? 'Finał' : `Runda ${round}`;
+  const part = bracket === 'upper' ? 'wygranych' : 'przegranych';
+  return isLast ? `Finał drabinki ${part}` : `Drabinka ${part}, runda ${round}`;
+}
 
 export function roundName(format: StageConfig['format'], round: number, rounds: number): string {
   if (format === 'swiss') return `Runda ${round}`;
