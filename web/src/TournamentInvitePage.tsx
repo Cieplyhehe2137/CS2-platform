@@ -43,11 +43,11 @@ export function TournamentInvitePage() {
   return (
     <>
       <div className="hero">
-        <p className="kicker">Zaproszenie do turnieju</p>
+        <p className="context">Zaproszenie do turnieju</p>
         <h1>{invite.name}</h1>
         <div className="meta-chips">
-          <span>Start: <strong>{formatDate(invite.startsAt)}</strong></span>
-          <span>Organizator: <strong>{invite.organizer}</strong></span>
+          <span>Start <strong>{formatDate(invite.startsAt)}</strong></span>
+          <span>Organizator <strong>{invite.organizer}</strong></span>
         </div>
       </div>
       <p><Link to={`/turnieje/${slug}`}>Zobacz format, drużyny i regulamin</Link></p>

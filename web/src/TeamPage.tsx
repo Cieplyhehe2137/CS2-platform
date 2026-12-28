@@ -125,8 +125,8 @@ export function TeamPage() {
       <div className="hero"><div className="row">
         <Avatar src={team.logoUrl} name={team.tag} size="large" />
         <div className="nick">
-          <p className="kicker">Drużyna · {team.tag}</p>
           <h1>{team.name}</h1>
+          <p className="muted">Tag: {team.tag}</p>
         </div>
       </div></div>
       {error && <p className="error" role="alert">{error}</p>}

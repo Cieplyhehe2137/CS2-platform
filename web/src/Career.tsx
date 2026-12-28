@@ -40,9 +40,9 @@ export function TournamentHistory({ history, showTeam = false }: { history: Past
                 <Link to={`/turnieje/${entry.slug}`}><strong>{entry.name}</strong></Link>
                 <div className="muted small">
                   {formatShortDay(entry.startsAt)}
-                  {showTeam && <> · <Link to={`/druzyny/${entry.team.id}`}>{entry.team.name}</Link></>}
-                  {entry.role === 'substitute' && ' · rezerwa'}
-                  {!entry.ranked && ' · poza rankingiem'}
+                  {showTeam && <>, <Link to={`/druzyny/${entry.team.id}`}>{entry.team.name}</Link></>}
+                  {entry.role === 'substitute' && ', rezerwa'}
+                  {!entry.ranked && ', poza rankingiem'}
                 </div>
               </td>
               <td className="num">{outcomeOf(entry)}</td>

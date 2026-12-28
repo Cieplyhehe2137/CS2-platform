@@ -62,7 +62,7 @@ export function ModerationCases({ onChange, revision }: { onChange: () => void; 
                 <button className="quiet" disabled={busy} onClick={() => send('DELETE', `/admin/reports/${kind}/${id}`)}>Załatwione</button>
               </div>
               {entries.map((entry, index) => (
-                <div key={index}><span className="muted small">{formatDate(entry.createdAt)} · {entry.reporter}</span><RichText text={entry.reason} /></div>
+                <div key={index}><span className="muted small">{formatDate(entry.createdAt)}, {entry.reporter}</span><RichText text={entry.reason} /></div>
               ))}
             </li>
           ))}
@@ -104,8 +104,8 @@ export function ModerationCases({ onChange, revision }: { onChange: () => void; 
         <ul className="list">
           {log.map((entry) => (
             <li key={entry.id}>
-              <span className="muted small">{formatDate(entry.createdAt)} · {entry.actor}</span>
-              <div className="nick">{[ACTIONS[entry.action] ?? entry.action, entry.subject].filter(Boolean).join(' · ')}</div>
+              <span className="muted small">{formatDate(entry.createdAt)}, {entry.actor}</span>
+              <div className="nick">{[ACTIONS[entry.action] ?? entry.action, entry.subject].filter(Boolean).join(', ')}</div>
             </li>
           ))}
         </ul>

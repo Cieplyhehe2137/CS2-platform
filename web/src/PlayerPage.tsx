@@ -16,7 +16,6 @@ export function PlayerPage() {
       <div className="hero"><div className="row">
         <Avatar src={player.avatar} name={player.nick} size="large" />
         <div className="nick">
-          <p className="kicker">Gracz</p>
           <h1>{player.nick}</h1>
           <p><a href={`https://steamcommunity.com/profiles/${player.steamId}`} target="_blank" rel="noreferrer">Profil Steam</a></p>
         </div>

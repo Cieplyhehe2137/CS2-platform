@@ -55,7 +55,7 @@ function Maps({ result, names }: { result: MatchResult; names: [string, string] 
             {(['a', 'b'] as const).map((side, i) => {
               const lost = map[side] < map[side === 'a' ? 'b' : 'a'] ? 'lost' : '';
               return [
-                <Pips key={side} value={map[side]} max={max} className={lost} />,
+                <Pips key={side} value={map[side]} max={max} className={`${side} ${lost}`} />,
                 <span key={`${side}-score`} className={`digits ${lost}`} title={names[i]}>{map[side]}</span>,
               ];
             })}
@@ -136,7 +136,7 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
         : match.status === 'ready' && match.veto?.next && match.veto.steps.length > 0 ? 'Trwa veto'
         : match.proposal ? 'Propozycja terminu'
         : match.status === 'finished' ? (match.automatic ? 'Walkower po wycofaniu' : 'Zakończony')
-          : match.status === 'live' ? ['Na żywo', playing?.map, game?.paused && 'pauza'].filter(Boolean).join(' · ')
+          : match.status === 'live' ? ['Na żywo', playing?.map, game?.paused && 'pauza'].filter(Boolean).join(', ')
           : match.scheduledAt ? '' : match.status === 'waiting' ? 'Czeka na drużyny' : 'Termin nieustalony';
   const side = (key: Side, id: number | null) => {
     const team = id === null ? undefined : teams.get(id);
@@ -153,8 +153,8 @@ export function MatchHead({ match, nameOf, label }: Pick<MatchCardProps, 'match'
   return (
     <>
       <span className="meta">
-        <span>{[label, `BO${match.bestOf}`].filter(Boolean).join(' · ')}</span>
-        <span className={status.startsWith('Na żywo') ? 'live' : undefined}>{[match.scheduledAt && match.status !== 'finished' && match.status !== 'live' && formatDate(match.scheduledAt), status].filter(Boolean).join(' · ')}</span>
+        <span>{[label, `BO${match.bestOf}`].filter(Boolean).join(', ')}</span>
+        <span className={status.startsWith('Na żywo') ? 'live' : undefined}>{[match.scheduledAt && match.status !== 'finished' && match.status !== 'live' && formatDate(match.scheduledAt), status].filter(Boolean).join(', ')}</span>
       </span>
       {side('A', match.teamA)}
       {side('B', match.teamB)}

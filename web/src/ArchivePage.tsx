@@ -34,7 +34,6 @@ export function ArchivePage() {
   const search = (event: FormEvent) => { event.preventDefault(); open(text.trim(), 1); };
   return (
     <>
-      <p className="kicker">CS2</p>
       <h1>Archiwum turniejów</h1>
       <form className="search" role="search" onSubmit={search}>
         <div className="row">
@@ -46,7 +45,7 @@ export function ArchivePage() {
       {!archive && !error && <p className="muted">Wczytuję…</p>}
       {archive?.tournaments.length === 0 && <p className="muted">{query ? 'Żaden zakończony turniej tak się nie nazywa.' : page > 1 ? 'Dalej nie ma już turniejów.' : 'Nie ma jeszcze zakończonych turniejów.'}</p>}
       {archive && archive.tournaments.length > 0 && (
-        <div className="events" style={{ marginTop: 20 }}>
+        <div className="events" style={{ marginTop: 24 }}>
           {archive.tournaments.map((tournament) => (
             <TournamentCard key={tournament.slug} tournament={tournament}>
               {tournament.winner

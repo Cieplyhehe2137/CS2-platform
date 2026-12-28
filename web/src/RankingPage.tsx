@@ -74,15 +74,14 @@ export function RankingPage({ kind }: { kind: Kind }) {
   useTitle('Ranking');
   return (
     <>
-      <p className="kicker">CS2</p>
       <h1>Ranking</h1>
       <nav className="tabs" aria-label="Rankingi" style={{ marginTop: 20 }}>
         {LISTS.map(({ path, name }) => <NavLink key={path} to={{ pathname: path, search: params.toString() }} end>{name}</NavLink>)}
       </nav>
       <section>
         <div className="row wrap" role="group" aria-label="Okres">
-          <button className={all ? 'quiet' : undefined} aria-pressed={!all} onClick={() => setParams({})}>Ostatnie {RANKING_MONTHS} miesięcy</button>
-          <button className={all ? undefined : 'quiet'} aria-pressed={all} onClick={() => setParams({ okres: 'wszystko' })}>Cały czas</button>
+          <button className="quiet" aria-pressed={!all} onClick={() => setParams({})}>Ostatnie {RANKING_MONTHS} miesięcy</button>
+          <button className="quiet" aria-pressed={all} onClick={() => setParams({ okres: 'wszystko' })}>Cały czas</button>
         </div>
         <div style={{ marginTop: 20 }}>
           {!entries ? (error ? <p className="error" role="alert">{error}</p> : <p className="muted">Wczytuję…</p>)

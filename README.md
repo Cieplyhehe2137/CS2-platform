@@ -192,8 +192,11 @@ Biorą się tylko z meczów na serwerze CS2. Wynik wpisany ręcznie nie ma skąd
 
 ## Wygląd
 
-- Kolory, promienie i czcionka (Inter) są przepisane z pickembot.pl na początek
-  `web/src/styles.css`. Zmiana palety tam wymaga ręcznej zmiany tutaj.
+- Kolory biorą się ze stron w CS2: niebieski CT i złoty T, na początku `web/src/styles.css`. Złoto znaczy
+  „zrób coś”, niebieski „jesteś tutaj”, a czerwień jest tylko dla meczu na żywo. W meczu pierwsza drużyna
+  jest niebieska, druga złota.
+- Tytuły i wyniki pisze Big Shoulders, resztę Archivo. Obie czcionki są w paczce, bez zewnętrznych serwerów.
+- Pasek rund do trzynastu (`HalfMap.tsx`, `Pips.tsx`) to znak strony.
 - Ciemny motyw jest domyślny, jasny włącza przełącznik w nagłówku (`data-theme` na `<html>`).
 
 ## Strona turnieju

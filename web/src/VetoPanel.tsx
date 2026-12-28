@@ -39,7 +39,7 @@ export function VetoPanel({ match, veto, path, names, canJudge, busy, change }: 
           <strong>{next.team === match.mySide ? 'Twój ruch' : nameOf(next.team)}</strong>
           {next.team === match.mySide ? `: ${{ ban: 'zbanuj mapę', pick: 'wybierz mapę', side: `wybierz stronę na ${next.map}` }[next.type]}`
             : ` ${TASK[next.type]}${next.map ? ` na ${next.map}` : ''}`}
-          <span className="muted"> · ruch {step + 1}</span>
+          <span className="muted">, ruch {step + 1}</span>
         </p>
       )}
       {next && (

@@ -229,10 +229,10 @@ function History({ tournament }: { tournament: PlayProps['tournament'] }) {
           const change = [describe(details.before, teams), describe(details.after, teams)].filter(Boolean).join(' → ');
           return (
             <li key={id}>
-              <span className="muted">{formatDate(createdAt)} · {actor}</span><br />
+              <span className="muted">{formatDate(createdAt)}, {actor}</span><br />
               {[ACTIONS[action] ?? action, (tournament.stages.length > 2 || action === 'start_stage') && details.stage && `faza ${details.stage}`, details.round && `runda ${details.round}`, teams.join(' - '), details.players?.join(' → '), change,
                 details.scheduledAt === null ? 'usunięty' : details.scheduledAt && formatDate(details.scheduledAt), details.note]
-                .filter(Boolean).join(' · ')}
+                .filter(Boolean).join(', ')}
             </li>
           );
         })}
