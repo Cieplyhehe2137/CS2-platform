@@ -50,4 +50,7 @@ function describeFormat(stage: StageConfig): string {
 }
 
 const shortDay = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium' });
+const dayMonth = new Intl.DateTimeFormat('pl', { day: 'numeric', month: 'short' });
+/** Bez roku, do terminarza. */
+export const formatDayMonth = (iso: string) => dayMonth.format(new Date(iso));
 export const formatShortDay = (iso: string) => shortDay.format(new Date(iso));

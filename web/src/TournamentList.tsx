@@ -20,7 +20,7 @@ export function TournamentList() {
       {entries.map((tournament) => (
         <TournamentCard key={tournament.slug} tournament={tournament}>
           <span className="fill">
-            <span className="chip">{tournament.acceptedTeams} z {tournament.maxTeams} drużyn</span>
+            {tournament.acceptedTeams} z {tournament.maxTeams} drużyn
             <Pips value={tournament.acceptedTeams} max={tournament.maxTeams} />
           </span>
         </TournamentCard>

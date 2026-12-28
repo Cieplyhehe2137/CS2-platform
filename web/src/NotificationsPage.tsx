@@ -71,7 +71,7 @@ export function NotificationsPage() {
               return (
                 <li key={key} className={read ? undefined : 'unread'}>
                   <Link to={`/turnieje/${tournament.slug}${tab}`} className="case">
-                    <span className="muted small">{!read && <strong className="new">Nowe</strong>}{formatDate(createdAt)} · {tournament.name}</span>
+                    <span className="muted small">{!read && <strong className="new">Nowe</strong>}{formatDate(createdAt)}, {tournament.name}</span>
                     <strong>{text(teams.join(' – '), at ? formatDate(at) : '')}</strong>
                   </Link>
                 </li>

@@ -98,7 +98,7 @@ export function AdminPage() {
         <ul className="list">
           {banned.map((account) => row(account, (
             <>
-              <span className="small">{account.ban!.reason} · {account.ban!.expiresAt ? `do ${formatDate(account.ban!.expiresAt)}` : 'bezterminowo'}</span>
+              <span className="small">{account.ban!.reason}, {account.ban!.expiresAt ? `do ${formatDate(account.ban!.expiresAt)}` : 'bezterminowo'}</span>
               <button className="quiet" disabled={busy} onClick={() => ban(account)}>Zmień</button>
               <button className="quiet" disabled={busy}
                 onClick={() => window.confirm(`Zdjąć bana: ${account.nick || account.steamId}?`) && send('DELETE', `/admin/bans/${account.steamId}`)}>

@@ -144,15 +144,14 @@ export function TournamentPage() {
       {tournament.imageUrl && <img className="banner" src={tournament.imageUrl} alt="" />}
       <div className="hero with-lineup">
         <div className="hero-text">
-        <p className="kicker">Turniej CS2</p>
         <h1>{tournament.name}</h1>
         <span className={`badge ${tournament.status}`}>{statusLabel(tournament)}</span>
         <div className="meta-chips">
-          <span>Start: <strong>{formatDate(tournament.startsAt)}</strong></span>
-          {tournament.finishedAt ? <span>Zakończony: <strong>{formatDate(tournament.finishedAt)}</strong></span>
-            : tournament.endsAt && <span>Koniec: <strong>{formatDate(tournament.endsAt)}</strong></span>}
-          <span>Drużyny: <strong>{tournament.acceptedTeams} z {tournament.maxTeams}</strong></span>
-          <span>Organizator: <strong>{tournament.organizer}</strong></span>
+          <span>Start <strong>{formatDate(tournament.startsAt)}</strong></span>
+          {tournament.finishedAt ? <span>Zakończony <strong>{formatDate(tournament.finishedAt)}</strong></span>
+            : tournament.endsAt && <span>Koniec <strong>{formatDate(tournament.endsAt)}</strong></span>}
+          <span>Drużyny <strong>{tournament.acceptedTeams} z {tournament.maxTeams}</strong></span>
+          <span>Organizator <strong>{tournament.organizer}</strong></span>
           {!tournament.ranked && <span>Poza rankingiem</span>}
         </div>
         {tournament.streamUrl && <StreamLink url={tournament.streamUrl} />}

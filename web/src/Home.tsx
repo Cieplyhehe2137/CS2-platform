@@ -1,4 +1,5 @@
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { HalfMap } from './HalfMap.tsx';
 import { LoginBox } from './LoginBox.tsx';
 import { Avatar, useSession } from './session.tsx';
 import { TeamForm } from './TeamForm.tsx';
@@ -13,16 +14,19 @@ export function Home() {
     return (
       <>
         <div className="intro">
-          <p className="kicker">Turnieje CS2</p>
-          <h1>Gramy do <span>trzynastu.</span></h1>
-            <p>Turnieje CS2 dla Twojej społeczności. Załóż drużynę, zbierz piątkę i zapisz się na najbliższy.</p>
-            {params.has('logowanie') && (
-              <p className="error" role="alert">Logowanie przez Steam się nie udało. Spróbuj jeszcze raz.</p>
-            )}
-            <LoginBox />
+          <h1>Gramy do trzynastu</h1>
+          <HalfMap />
+          <div className="intro-text">
+            <p className="lead">Turnieje CS2 dla Twojej społeczności. Załóż drużynę, zbierz piątkę i zapisz się na najbliższy.</p>
+            <div className="login">
+              {params.has('logowanie') && (
+                <p className="error" role="alert">Logowanie przez Steam się nie udało. Spróbuj jeszcze raz.</p>
+              )}
+              <LoginBox />
+            </div>
+          </div>
         </div>
-        <p className="kicker">Graj albo kibicuj</p>
-        <h2 style={{ marginTop: 4 }}>Turnieje</h2>
+        <h2>Turnieje</h2>
         <TournamentList />
       </>
     );
@@ -32,10 +36,10 @@ export function Home() {
     <div className="columns">
       <section>
         <div className="row wrap">
-          <div><p className="kicker">CS2</p><h1>Turnieje</h1></div>
+          <h1>Turnieje</h1>
           {user.isOrganizer && <Link className="button end" to="/nowy-turniej">Utwórz turniej</Link>}
         </div>
-        <div style={{ marginTop: 20 }}><TournamentList /></div>
+        <div style={{ marginTop: 24 }}><TournamentList /></div>
         {!user.isOrganizer && <p className="muted">Chcesz zrobić własny turniej? <Link to="/konto">Poproś o rolę organizatora</Link>.</p>}
       </section>
       <aside>
