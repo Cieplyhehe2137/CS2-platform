@@ -6,7 +6,8 @@ import {
   swissMatches, updateGroups, updateSwiss,
 } from '../src/engine/index.ts';
 import type { GroupsState, SwissState } from '../src/engine/index.ts';
-import { allowedTeamCounts, findMisfit, stuckStage } from '../src/shared/tournament.ts';
+import { PRESETS } from '../src/shared/presets.ts';
+import { allowedTeamCounts, findMisfit, MAX_STAGES, splitByStage, stuckStage } from '../src/shared/tournament.ts';
 import type { StageConfig } from '../src/shared/tournament.ts';
 import { random, teams, throwsCode, win } from './helpers.ts';
 
@@ -45,6 +46,33 @@ test('liczba drużyn musi pasować do każdej kolejnej fazy', () => {
   assert.deepEqual(findMisfit([groups(4, 2), swiss, single], 8), { position: 1, teams: 8 });
   assert.deepEqual(stuckStage([swiss, swiss, swiss]), { position: 3, teams: 4 });
   assert.equal(stuckStage([groups(4, 2), swiss, single]), null);
+});
+
+test('drużyny dochodzące w późniejszych fazach: układ Majora', () => {
+  const major = [swiss, { ...swiss, joining: 8 }, { ...swiss, joining: 8 }, single];
+  assert.deepEqual(allowedTeamCounts(major), [32]);
+  assert.deepEqual(splitByStage(major, teams(32)).map((entries) => [entries[0], entries.length]), [['T17', 16], ['T9', 8], ['T1', 8], [undefined, 0]]);
+  assert.deepEqual(findMisfit([swiss, { ...single, joining: 8 }], 9), { position: 1, teams: 1 });
+  for (const { name, teams: count, stages } of PRESETS) {
+    assert.equal(findMisfit(stages, count), null, name);
+    assert.ok(stages.length <= MAX_STAGES);
+  }
+});
+
+test('dochodzący są w następnej fazie najwyżej, a drużyny z jednej grupy dalej się omijają', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const state = playGroups(createGroups({ teams: teams(16).map((team) => `Q${team}`), groups: 4, advance: 2 }), random(seed));
+    const group = new Map(groupStandings(state).map((row) => [row.team, row.group]));
+    const joiners = teams(8);
+    const next = createNextStage(state, { format: 'groups', groups: 4, joining: 8 }, (order) => createGroups({ teams: order, groups: 4, advance: 1 }), undefined, joiners);
+    assert.deepEqual(next.teams.slice(0, 8), joiners);
+    assert.equal(matchesQualifier(state, next, joiners), true);
+    assert.equal(matchesQualifier(state, next), false);
+    for (const entries of splitIntoGroups(next.teams, 4)) {
+      const known = entries.filter((team) => group.has(team)).map((team) => group.get(team));
+      assert.equal(new Set(known).size, 2, `ziarno ${seed}`);
+    }
+  }
 });
 
 test('po grupach Swiss nie zaczyna się od pary z tej samej grupy', () => {

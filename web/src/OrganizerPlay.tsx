@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { MatchResult } from '../../src/engine/match.ts';
 import { isBracketConfig } from '../../src/shared/tournament.ts';
+import type { BracketConfig, StageConfig } from '../../src/shared/tournament.ts';
 import type { HistoryEntry, RoundProposalView } from '../../src/shared/play.ts';
 import { api, messageOf } from './api.ts';
 import { describeStage, formatDate } from './format.ts';
@@ -134,7 +135,7 @@ function NextStageEditor({ seeds, tournament, busy, change }: PlayProps & { seed
   const nameOf = teamNames(tournament);
   const position = tournament.play.length + 1;
   const next = tournament.stages[position - 1]!;
-  const source = tournament.stages[position - 2]!;
+  const source = tournament.stages[position - 2] as Exclude<StageConfig, BracketConfig>;
   const goal = isBracketConfig(next) ? 'playoffy' : `fazę ${position}`;
   const [order, setOrder] = useState(seeds);
   const move = (from: number, to: number) => setOrder(moved(order, from, to));
@@ -142,7 +143,9 @@ function NextStageEditor({ seeds, tournament, busy, change }: PlayProps & { seed
     <div className="card">
       <strong>{isBracketConfig(next) ? 'Rozstawienie playoffów' : `Rozstawienie fazy ${position}: ${describeStage(next)}`}</strong>
       <p className="muted small">
-        {source.format === 'swiss' ? 'Kolejność wynika z tabeli Swiss.' : 'Najpierw zwycięzcy grup. Drużyny z jednej grupy trafiają na siebie jak najpóźniej.'}
+        {next.joining ? `Pierwsze ${next.joining} zaczynają turniej od tej fazy. Dalej: ` : ''}
+        {source.format === 'swiss' ? 'Kolejność wynika z tabeli Swiss.' : source.groups === 1 ? 'Kolejność wynika z zajętych miejsc.'
+          : 'Najpierw zwycięzcy grup. Drużyny z jednej grupy trafiają na siebie jak najpóźniej.'}
         {isBracketConfig(next) && ' Numer 1 zaczyna z najniżej rozstawionym.'}
         {next.format === 'swiss' && ` W pierwszej rundzie numer 1 zagra z numerem ${order.length / 2 + 1}.`}
       </p>
@@ -156,7 +159,7 @@ function NextStageEditor({ seeds, tournament, busy, change }: PlayProps & { seed
           </li>
         ))}
       </ol>
-      {next.format === 'groups' && next.groups > 1 && <GroupSplit names={order.map(nameOf)} groups={next.groups} />}
+      {(next.format === 'groups' || next.format === 'group_brackets') && next.groups > 1 && <GroupSplit names={order.map(nameOf)} groups={next.groups} />}
       <button disabled={busy} onClick={() => change('POST', '/next-stage', { registrationIds: order })}>Rozpocznij {goal}</button>
     </div>
   );

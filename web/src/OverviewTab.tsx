@@ -79,11 +79,12 @@ function Podium({ tournament }: { tournament: Tournament }) {
   const nameOf = teamNames(tournament);
   const last = tournament.play.at(-1);
   if (!last) return null;
-  if (last.format === 'swiss') {
+  const config = tournament.stages[last.position - 1]!;
+  if (last.format === 'swiss' || (config.format === 'group_brackets' && config.advance > 1)) {
     const advanced = last.standings.filter((row) => row.status === 'advanced');
     return <section><h2>Awansowali</h2><ol>{advanced.map((row) => <li key={row.team}>{nameOf(row.team)}</li>)}</ol></section>;
   }
-  if (last.format === 'groups') {
+  if (last.format === 'groups' || last.format === 'group_brackets') {
     const groups = [...Map.groupBy(last.standings, (row) => row.group!)];
     const [single] = groups.length === 1 ? groups : [];
     if (single) return <Winners tournament={tournament} places={single[1].map((row) => row.team)} />;

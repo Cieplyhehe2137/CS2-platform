@@ -236,8 +236,12 @@ z nim rozjechać. Każda operacja zwraca nowy stan albo rzuca `EngineError` z ko
 - **Grupy:** 1-16 grup po 3-16 drużyn, każdy z każdym, podział wężykiem z rozstawienia.
   Przy równej liczbie wygranych decydują kolejno: mecze między remisującymi, różnica map,
   różnica rund i rozstawienie. Walkower to wygrana bez straty mapy i bez wpływu na rundy.
-- **Kolejne fazy:** turniej ma od 1 do 3 faz, np. grupy, Swiss i playoffy, a drabinka może być tylko
-  ostatnia. `createNextStage` bierze awansujących z poprzedniej. Drużyny z jednej grupy trafiają
+- **Grupy z drabinką:** Single albo Double Elimination w każdej grupie, grane tylko do wyłonienia awansujących
+  (`planOf`). Cztery drużyny i dwa awanse to GSL, osiem i trzy to grupy IEM, a jedna duża grupa to kwalifikacje.
+  Mecze: `g1r1m1` (wygrani), `g1l1m1` (przegrani), `g1final`.
+- **Kolejne fazy:** turniej ma od 1 do 4 faz, np. grupy, Swiss i playoffy, a drabinka może być tylko
+  ostatnia. W późniejszej fazie mogą dojść najwyżej rozstawione drużyny (`joining`), jak na Majorach.
+  Układy znanych turniejów są w `src/shared/presets.ts`. `createNextStage` bierze awansujących z poprzedniej. Drużyny z jednej grupy trafiają
   na siebie jak najpóźniej, zależnie od formatu następnej fazy (`groupQualifiers`).
 
 ## Zasady, o których trzeba pamiętać

@@ -205,13 +205,15 @@ export function cheapestAssignment(costs: readonly (readonly number[])[]): numbe
 export interface NextStage {
   format: string;
   groups?: number;
+  /** Tyle najwyżej rozstawionych drużyn zaczyna dopiero od niej. */
+  joining?: number;
 }
 
 /** Koszt spotkania drużyn o podanych miejscach w rozstawieniu: im wcześniej na siebie trafią, tym drożej. */
 function meetingCost(count: number, next?: NextStage): (a: number, b: number) => number {
   // Swiss zaczyna się od meczów górnej połowy z dolną, dalsze pary zależą już od wyników.
   if (next?.format === 'swiss') return (a, b) => (Math.abs(a - b) === count / 2 ? 1 : 0);
-  if (next?.format === 'groups') {
+  if (next?.format === 'groups' || next?.format === 'group_brackets') {
     const split = splitIntoGroups(Array.from({ length: count }, (_, index) => index), next.groups!);
     const groupOf = (index: number) => split.findIndex((group) => group.includes(index));
     return (a, b) => (groupOf(a) === groupOf(b) ? 1 : 0);
@@ -226,17 +228,19 @@ function meetingCost(count: number, next?: NextStage): (a: number, b: number) =>
 }
 
 /**
- * Awansujący w kolejności rozstawienia następnej fazy: najpierw zwycięzcy grup, potem drugie miejsca i tak dalej.
+ * `rows` to awansujący, grupa po grupie. Zwraca ich w kolejności rozstawienia następnej fazy: najpierw zwycięzcy grup, potem drugie miejsca i tak dalej.
  * W obrębie miejsca kolejność jest taka, żeby drużyny z jednej grupy spotkały się jak najpóźniej.
  */
-export function groupQualifiers(state: GroupsState, next?: NextStage): TeamId[] {
-  const rows = groupStandings(state).filter((row) => row.status === 'advanced');
-  const byPlace = Array.from({ length: state.advance }, (_, place) =>
-    rows.filter((_row, index) => index % state.advance === place));
-  const cost = meetingCost(state.groups * state.advance, next);
-  return byPlace.reduce((placed: GroupStanding[], tier) => {
+export function groupQualifiers(
+  rows: readonly { team: TeamId; group: number }[], { groups, advance }: { groups: number; advance: number }, next?: NextStage,
+): TeamId[] {
+  const first = next?.joining ?? 0;
+  const byPlace = Array.from({ length: advance }, (_, place) =>
+    rows.filter((_row, index) => index % advance === place));
+  const cost = meetingCost(first + groups * advance, next);
+  return byPlace.reduce((placed: (typeof rows)[number][], tier) => {
     const seats = cheapestAssignment(tier.map((row) => tier.map((_, seat) => placed.reduce(
-      (total, other, index) => (other.group === row.group ? total + cost(index, placed.length + seat) : total), 0))));
+      (total, other, index) => (other.group === row.group ? total + cost(first + index, first + placed.length + seat) : total), 0))));
     return [...placed, ...tier.map((_, seat) => tier[seats.indexOf(seat)]!)];
   }, []).map((row) => row.team);
 }

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import type { Request } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
+import { MAX_TEAMS } from '../engine/index.ts';
 import type { BestOf } from '../engine/index.ts';
 import { MAPS } from '../shared/cs2.ts';
 import { allowsTeamCount, isBracketConfig, MAX_STAGES } from '../shared/tournament.ts';
@@ -35,31 +36,48 @@ function bestOf(value: unknown, final = false): BestOf {
   throw invalid('Mecz może być tylko BO1 albo BO3, a finał też BO5.');
 }
 
+function formatField(stage: any): StageConfig {
+  if (stage?.format === 'swiss') {
+    return { format: 'swiss', bestOf: bestOf(stage.bestOf), decidingBestOf: bestOf(stage.decidingBestOf) };
+  }
+  if (stage?.format === 'groups') {
+    const { groups, advance } = stage;
+    if (![groups, advance].every((value) => Number.isInteger(value) && value >= 1)) {
+      throw invalid('Podaj liczbę grup i liczbę awansujących.');
+    }
+    return { format: 'groups', bestOf: bestOf(stage.bestOf), groups, advance };
+  }
+  if (stage?.format === 'group_brackets') {
+    const { groups, advance, elimination } = stage;
+    if (![groups, advance].every((value) => Number.isInteger(value) && value >= 1) || (elimination !== 'single' && elimination !== 'double')) {
+      throw invalid('Podaj liczbę grup, liczbę awansujących i rodzaj eliminacji.');
+    }
+    return { format: 'group_brackets', elimination, openingBestOf: bestOf(stage.openingBestOf), bestOf: bestOf(stage.bestOf), groups, advance };
+  }
+  if (stage?.format === 'single_elimination') {
+    return {
+      format: 'single_elimination',
+      bestOf: bestOf(stage.bestOf),
+      finalBestOf: bestOf(stage.finalBestOf, true),
+      thirdPlace: stage.thirdPlace === true,
+    };
+  }
+  if (stage?.format === 'double_elimination') {
+    return { format: 'double_elimination', bestOf: bestOf(stage.bestOf), finalBestOf: bestOf(stage.finalBestOf, true) };
+  }
+  throw invalid('Nieznany format.');
+}
+
+function joiningField(value: unknown, index: number): { joining?: number } {
+  if (value === undefined || value === 0) return {};
+  if (index === 0 || typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX_TEAMS) {
+    throw invalid('Nieprawidłowa liczba drużyn dochodzących w tej fazie.');
+  }
+  return { joining: value };
+}
+
 function stagesField(value: unknown): StageConfig[] {
-  const stages = (Array.isArray(value) ? value : []).map((stage): StageConfig => {
-    if (stage?.format === 'swiss') {
-      return { format: 'swiss', bestOf: bestOf(stage.bestOf), decidingBestOf: bestOf(stage.decidingBestOf) };
-    }
-    if (stage?.format === 'groups') {
-      const { groups, advance } = stage;
-      if (![groups, advance].every((value) => Number.isInteger(value) && value >= 1)) {
-        throw invalid('Podaj liczbę grup i liczbę awansujących.');
-      }
-      return { format: 'groups', bestOf: bestOf(stage.bestOf), groups, advance };
-    }
-    if (stage?.format === 'single_elimination') {
-      return {
-        format: 'single_elimination',
-        bestOf: bestOf(stage.bestOf),
-        finalBestOf: bestOf(stage.finalBestOf, true),
-        thirdPlace: stage.thirdPlace === true,
-      };
-    }
-    if (stage?.format === 'double_elimination') {
-      return { format: 'double_elimination', bestOf: bestOf(stage.bestOf), finalBestOf: bestOf(stage.finalBestOf, true) };
-    }
-    throw invalid('Nieznany format.');
-  });
+  const stages = (Array.isArray(value) ? value : []).map((stage, index): StageConfig => ({ ...formatField(stage), ...joiningField(stage?.joining, index) }));
   if (stages.length < 1 || stages.length > MAX_STAGES) throw invalid(`Turniej może mieć od 1 do ${MAX_STAGES} faz.`);
   if (stages.slice(0, -1).some(isBracketConfig)) throw invalid('Drabinka może być tylko ostatnią fazą.');
   const last = stages.at(-1)!;

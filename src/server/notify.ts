@@ -84,6 +84,8 @@ export interface StageChange {
   id: number;
   position: number;
   isGroups: boolean;
+  /** Drużyny, które zaczynają od tej fazy. */
+  joiners: readonly string[];
   /** Null, gdy faza jeszcze nie ruszyła. */
   before: Match[] | null;
   after: Match[] | null;
@@ -99,7 +101,7 @@ export async function reportChanges(
   tx: PoolConnection, tournamentId: number, changes: StageChange[], winner: string | null | undefined,
 ): Promise<void> {
   const lines: ((name: (id: string | number | null) => string) => string)[] = [];
-  for (const { id: stageId, position, isGroups, before, after } of changes) {
+  for (const { id: stageId, position, isGroups, joiners, before, after } of changes) {
     if (!after) continue;
     const known = new Map(before?.map((match) => [match.id, match]));
     const pairs = after.filter((match) => {
@@ -111,8 +113,9 @@ export async function reportChanges(
       // W grupach wszystkie mecze są gotowe od razu, więc każdy dostaje jedno powiadomienie zamiast kilkunastu.
       const paired = new Set(isGroups ? [] : pairs.flatMap(({ teamA, teamB }) => [teamA, teamB]));
       const teams = [...new Set(after.flatMap(({ teamA, teamB }) => [teamA, teamB]))].filter((team) => team !== null);
-      const told = position > 1 ? teams : teams.filter((team) => !paired.has(team));
+      const told = position > 1 ? teams.filter((team) => !joiners.includes(team)) : teams.filter((team) => !paired.has(team));
       await notify(tx, tournamentId, position > 1 ? 'advance' : 'start', { squads: told.map(Number) });
+      if (joiners.length > 0) await notify(tx, tournamentId, 'enter', { squads: joiners.map(Number) });
     }
     for (const match of isGroups ? [] : pairs) {
       await notify(tx, tournamentId, 'opponent', { squads: [Number(match.teamA), Number(match.teamB)] }, { stageId, match });

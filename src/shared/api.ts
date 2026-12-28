@@ -133,7 +133,7 @@ export type NoticeKind =
   // Do kapitana.
   | 'accepted' | 'rejected' | 'check_in' | 'proposal' | 'report' | 'report_reminder'
   // Do całego składu.
-  | 'start' | 'advance' | 'opponent' | 'date' | 'date_off' | 'soon' | 'announcement';
+  | 'start' | 'advance' | 'enter' | 'opponent' | 'date' | 'date_off' | 'soon' | 'announcement';
 
 export interface Notice {
   id: number;

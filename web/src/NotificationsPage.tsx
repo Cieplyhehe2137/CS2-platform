@@ -19,6 +19,7 @@ const TEXTS: Record<NoticeKind, [tab: string, text: (teams: string, at: string) 
   report: ['/mecze', (teams) => `Rywal zgłosił wynik: ${teams}. Potwierdź go albo zgłoś spór.`],
   report_reminder: ['/mecze', (teams) => `Wynik nadal czeka na Twoje potwierdzenie: ${teams}.`],
   start: ['/mecze', () => 'Turniej wystartował.'],
+  enter: ['/mecze', () => 'Wchodzicie do gry! Ruszyła faza, od której zaczynacie.'],
   advance: ['/mecze', () => 'Gracie dalej! Ruszyła następna faza.'],
   opponent: ['/mecze', (teams, at) => `Nowy mecz: ${teams}${at && `, ${at}`}.`],
   date: ['/mecze', (teams, at) => `Termin meczu ${teams}: ${at}.`],

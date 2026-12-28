@@ -54,15 +54,27 @@ function dropOrder<T>(losers: T[], round: number): T[] {
   return losers.map((_, index) => losers[index ^ 1]!);
 }
 
-export function doubleEliminationMatches(state: DoubleEliminationState): BracketMatch[] {
+export interface BracketPlan {
+  /** Początek id meczów, gdy faza ma kilka drabinek. */
+  prefix?: string;
+  /** Tyle rund się gra; bez drabinki przegranych `lower` to 0. */
+  upper: number;
+  lower: number;
+  final: boolean;
+  bestOf: (bracket: BracketMatch['bracket'], round: number) => BestOf;
+}
+
+/** Rozgrywa podany kawałek drabinki; wspólne dla całego Double Elimination i drabinek w grupach. */
+export function playBrackets(teams: readonly TeamId[], facts: StageFacts, plan: BracketPlan): BracketMatch[] {
+  const prefix = plan.prefix ?? '';
   /** Bez obu drużyn meczu nie ma wcale, a bez jednej druga ma wolny los. */
   const play = (bracket: 'upper' | 'lower', round: number, pairs: [Entrant, Entrant][]) =>
     pairs.map(([a, b], index): BracketMatch | undefined => {
       if (a === undefined && b === undefined) return undefined;
       const slot = {
-        id: `${bracket === 'upper' ? 'r' : 'l'}${round}m${index + 1}`, round, position: index + 1, bestOf: state.bestOf,
+        id: `${prefix}${bracket === 'upper' ? 'r' : 'l'}${round}m${index + 1}`, round, position: index + 1, bestOf: plan.bestOf(bracket, round),
       };
-      if (a !== undefined && b !== undefined) return { ...resolveMatch({ ...slot, teamA: a, teamB: b }, state), bracket };
+      if (a !== undefined && b !== undefined) return { ...resolveMatch({ ...slot, teamA: a, teamB: b }, facts), bracket };
       const alone = a ?? b ?? null;
       return {
         ...slot, bracket, teamA: alone, teamB: null, status: 'bye', result: null, winner: alone, loser: null, automatic: false,
@@ -71,37 +83,46 @@ export function doubleEliminationMatches(state: DoubleEliminationState): Bracket
   const neighbours = (entrants: Entrant[]) =>
     Array.from({ length: entrants.length / 2 }, (_, index): [Entrant, Entrant] => [entrants[index * 2], entrants[index * 2 + 1]]);
 
-  const size = 2 ** Math.ceil(Math.log2(state.teams.length));
-  const rounds = Math.log2(size);
+  const size = 2 ** Math.ceil(Math.log2(teams.length));
   const upper: (BracketMatch | undefined)[][] = [];
-  let entrants: Entrant[] = bracketOrder(size).map((seed) => state.teams[seed - 1]);
-  for (let round = 1; round <= rounds; round++) {
+  let entrants: Entrant[] = bracketOrder(size).map((seed) => teams[seed - 1]);
+  for (let round = 1; round <= plan.upper; round++) {
     const current = play('upper', round, neighbours(entrants));
     upper.push(current);
     entrants = current.map(winnerOf);
   }
 
-  const lower = [play('lower', 1, neighbours(upper[0]!.map(loserOf)))];
-  for (let round = 2; round <= rounds; round++) {
+  const lower = plan.lower > 0 ? [play('lower', 1, neighbours(upper[0]!.map(loserOf)))] : [];
+  for (let round = 2; round <= plan.upper && lower.length < plan.lower; round++) {
     const dropped = dropOrder(upper[round - 1]!.map(loserOf), round);
     const waiting = lower.at(-1)!.map(winnerOf);
     const current = play('lower', lower.length + 1, dropped.map((team, index) => [team, waiting[index]]));
     lower.push(current);
-    if (round < rounds) lower.push(play('lower', lower.length + 1, neighbours(current.map(winnerOf))));
+    if (lower.length < plan.lower) lower.push(play('lower', lower.length + 1, neighbours(current.map(winnerOf))));
   }
 
+  const matches = [...upper.flat(), ...lower.flat()].filter((match) => match !== undefined);
+  if (!plan.final) return matches;
   const final: BracketMatch = {
     ...resolveMatch({
-      id: GRAND_FINAL_ID,
+      id: prefix + GRAND_FINAL_ID,
       round: 1,
       position: 1,
-      bestOf: state.finalBestOf,
+      bestOf: plan.bestOf('final', 1),
       teamA: upper.at(-1)![0]!.winner,
       teamB: lower.at(-1)![0]!.winner,
-    }, state),
+    }, facts),
     bracket: 'final',
   };
-  return [...upper.flat(), ...lower.flat(), final].filter((match) => match !== undefined);
+  return [...matches, final];
+}
+
+export function doubleEliminationMatches(state: DoubleEliminationState): BracketMatch[] {
+  const rounds = Math.ceil(Math.log2(state.teams.length));
+  return playBrackets(state.teams, state, {
+    upper: rounds, lower: 2 * (rounds - 1), final: true,
+    bestOf: (bracket) => (bracket === 'final' ? state.finalBestOf : state.bestOf),
+  });
 }
 
 function checked(next: DoubleEliminationState): DoubleEliminationState {

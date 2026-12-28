@@ -1,6 +1,6 @@
-import { bracketRoundName, groupName, playOrder, roundName } from '../../src/shared/play.ts';
+import { bracketRoundName, groupBracketMatchName, groupName, playOrder, roundName } from '../../src/shared/play.ts';
 import type { MatchView, StageView } from '../../src/shared/play.ts';
-import type { Tournament } from '../../src/shared/tournament.ts';
+import type { StageConfig, Tournament } from '../../src/shared/tournament.ts';
 import { MatchCard } from './MatchCard.tsx';
 import type { Change } from './MatchCard.tsx';
 
@@ -49,19 +49,35 @@ export function roundsOf(stage: StageView) {
   }));
 }
 
-/** Numer fazy dodajemy tylko, gdy turniej ma dwie takie same, np. dwa etapy Swiss. */
-export function stageName({ stages }: Tournament, { format, position }: StageView): string {
-  const name = format === 'swiss' ? 'Swiss' : format === 'groups' ? 'Grupy' : 'Playoffy';
-  return stages.filter((stage) => stage.format === format).length > 1 ? `${name}, faza ${position}` : name;
+/** Jedna grupa z drabinką to po prostu kwalifikacje. */
+function kindOf(stage: StageConfig): string {
+  if (stage.format === 'swiss') return 'Swiss';
+  if (stage.format === 'group_brackets' && stage.groups === 1) return 'Kwalifikacje';
+  return stage.format === 'groups' || stage.format === 'group_brackets' ? 'Grupy' : 'Playoffy';
 }
+
+/** Numer fazy dodajemy tylko, gdy turniej ma dwie takie same, np. dwa etapy Swiss. */
+export function stageName({ stages }: Tournament, { position }: StageView): string {
+  const name = kindOf(stages[position - 1]!);
+  return stages.filter((stage) => kindOf(stage) === name).length > 1 ? `${name}, faza ${position}` : name;
+}
+
+const nameInGroup = ({ stage, match }: StageMatch) =>
+  groupBracketMatchName(match, stage.matches.filter((other) => other.group === match.group));
 
 function labelOf(tournament: Tournament, { stage, match }: StageMatch): string {
   if (match.key === THIRD_PLACE) return 'Mecz o 3. miejsce';
   if (stage.format === 'swiss') return `${stageName(tournament, stage)}, runda ${match.round}`;
   if (stage.format === 'groups') {
     const isSingle = stage.matches.every((other) => other.group === match.group);
-    const repeated = tournament.stages.filter((entry) => entry.format === 'groups').length > 1;
+    const repeated = stageName(tournament, stage) !== 'Grupy';
     return `${repeated ? `Faza ${stage.position}, ` : ''}${isSingle ? '' : `${groupName(match.group!)}, `}kolejka ${match.round}`;
+  }
+  if (stage.format === 'group_brackets') {
+    const isSingle = stage.matches.every((other) => other.group === match.group);
+    const name = stageName(tournament, stage);
+    const before = isSingle ? [name] : [...(name === 'Grupy' ? [] : [`Faza ${stage.position}`]), groupName(match.group!)];
+    return [...before, nameInGroup({ stage, match }).toLowerCase()].join(', ');
   }
   if (match.bracket === 'final') return 'Wielki finał';
   if (match.bracket) {
@@ -75,8 +91,11 @@ function labelOf(tournament: Tournament, { stage, match }: StageMatch): string {
 }
 
 /** Nazwa kolejki lub rundy, wspólna dla meczów, które gra się razem. */
-export const roundLabel = (tournament: Tournament, entry: StageMatch): string =>
-  (entry.stage.format === 'groups' ? `${stageName(tournament, entry.stage)}, kolejka ${entry.match.round}` : labelOf(tournament, entry));
+export function roundLabel(tournament: Tournament, entry: StageMatch): string {
+  if (entry.stage.format === 'groups') return `${stageName(tournament, entry.stage)}, kolejka ${entry.match.round}`;
+  if (entry.stage.format === 'group_brackets') return `${stageName(tournament, entry.stage)}, ${nameInGroup(entry).toLowerCase()}`;
+  return labelOf(tournament, entry);
+}
 
 export function MatchGrid({ tournament, busy, change, matches, labels = false, open = false }: PlayProps & {
   matches: StageMatch[];

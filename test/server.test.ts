@@ -1054,6 +1054,48 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
     assert.equal((await own('PUT', '/stages/2/matches/r2m1/result', maps('A'))).body.status, 'finished');
   });
 
+  test('grupa GSL, a najwyżej rozstawieni dochodzą dopiero w playoffach', async () => {
+    const stages = [
+      { format: 'group_brackets' as const, elimination: 'double' as const, openingBestOf: 1 as const, bestOf: 1 as const, groups: 1, advance: 2 },
+      { ...bracket(4).stages[0]!, joining: 2 },
+    ];
+    const invalidStages = async (changes: object, index = 0) =>
+      code(call((await organizer()).cookie, 'POST', '/tournaments', settings({ maxTeams: 6, stages: stages.map((stage, i) => (i === index ? { ...stage, ...changes } : stage)) as never })));
+    for (const changes of [{ advance: 5 }, { elimination: 'x' }, { groups: 0 }, { joining: 2 }]) assert.equal(await invalidStages(changes), '400 INVALID_INPUT');
+    assert.equal(await invalidStages({ joining: -1 }, 1), '400 INVALID_INPUT');
+
+    const { own, state, squads } = await running(6, settings({ maxTeams: 6, stages }));
+    const [first, second, ...others] = [...squads.keys()];
+    const started = await state();
+    assert.deepEqual(started.stages, stages);
+    assert.deepEqual(started.play[0]!.standings.map((row) => row.team), others);
+    assert.deepEqual(started.play[0]!.matches.map(({ key }) => key), ['g1r1m1', 'g1r1m2', 'g1r2m1', 'g1l1m1', 'g1l2m1']);
+    assert.equal(await code(own('PUT', `/registrations/${first}/withdrawal`, { withdrawn: true })), '409 NOT_PLAYING_YET');
+    const set = (position: number, key: string, side: 'A' | 'B') => own('PUT', `/stages/${position}/matches/${key}/result`, maps(side));
+    for (const key of ['g1r1m1', 'g1r1m2', 'g1r2m1', 'g1l1m1', 'g1l2m1']) assert.equal((await set(1, key, 'A')).status, 200, key);
+    const table = (await state()).play[0]!.standings;
+    assert.deepEqual(table.map(({ place, status, wins, losses }) => [place, status, wins, losses]),
+      [[1, 'advanced', 2, 0], [2, 'advanced', 2, 1], [3, 'eliminated', 1, 2], [4, 'eliminated', 0, 2]]);
+    const { nextSeeds } = await state();
+    assert.deepEqual(nextSeeds, [first, second, table[0]!.team, table[1]!.team]);
+    const kinds = async (team: number) => (await rows<{ kind: string }>(db,
+      'SELECT kind FROM notifications WHERE user_id = ? ORDER BY id', [squads.get(team)!.ids[1]!])).map(({ kind }) => kind);
+    await own('POST', '/next-stage', { registrationIds: nextSeeds });
+    assert.ok((await kinds(first!)).includes('enter') && !(await kinds(first!)).includes('advance'));
+    assert.ok((await kinds(table[0]!.team)).includes('advance') && !(await kinds(table[0]!.team)).includes('enter'));
+
+    // Korekta, która zmienia awansujących, cofa nietknięte playoffy.
+    assert.equal((await set(1, 'g1l2m1', 'B')).body.play.length, 1);
+    await set(1, 'g1l2m1', 'A');
+    await own('POST', '/next-stage', { registrationIds: nextSeeds });
+    for (const key of ['r1m1', 'r1m2', 'r2m1']) await set(2, key, 'A');
+    assert.equal((await state()).status, 'finished');
+    const ranking = (await call<RankingEntry[]>('', 'GET', '/rankings/teams')).body;
+    assert.deepEqual([ranking[0]!.id, ranking[0]!.points], [squads.get(first!)!.teamId, 60]);
+    const last = (await call<TeamProfile>('', 'GET', `/teams/${squads.get(table[3]!.team)!.teamId}/profile`)).body.history[0]!;
+    assert.deepEqual([last.place, last.teams], [{ from: 6, to: 6 }, 6]);
+  });
+
   test('trzy fazy: grupy, Swiss i playoffy z korektami wstecz', async () => {
     const stages = [
       { format: 'groups' as const, bestOf: 1 as const, groups: 4, advance: 2 },
@@ -1562,9 +1604,11 @@ describe('API na prawdziwej bazie', { skip: url ? false : 'brak TEST_DATABASE_UR
   test('strona turnieju: start nie wypadnie po planowanym końcu', async () => {
     const { owner, path } = await published();
     const put = (suffix: string, body: object) => call(owner.cookie, 'PUT', path + suffix, body);
-    await put('/details', { description: '', prizes: [], endsAt: inDays(3) });
+    // Raz policzone, bo druga data mogłaby już wypaść w następnej sekundzie.
+    const end = inDays(3);
+    await put('/details', { description: '', prizes: [], endsAt: end });
     assert.equal(await code(put('', settings({ startsAt: inDays(4) }))), '400 INVALID_INPUT');
-    assert.equal((await put('', settings({ startsAt: inDays(3) }))).status, 200);
+    assert.equal((await put('', settings({ startsAt: end }))).status, 200);
   });
 
   test('obrazek turnieju: sprawdzony, w podglądzie linku, a w szkicu niewidoczny', async () => {

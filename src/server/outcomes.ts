@@ -28,9 +28,10 @@ async function compute(db: Db, tournamentId: number): Promise<Outcome> {
     .filter((match) => match.status === 'finished')
     .toSorted((a, b) => playOrder(a) - playOrder(b))).toReversed();
   const count = (team: string, key: 'winner' | 'loser') => matches.filter((match) => match[key] === team).length;
+  const teams = new Set([...states[0]?.teams ?? [], ...stages.flatMap(({ joiners }) => joiners)]);
   return {
-    teams: states[0]?.teams.length ?? 0,
-    results: new Map((states[0]?.teams ?? []).map((team) => [Number(team), {
+    teams: teams.size,
+    results: new Map([...teams].map((team) => [Number(team), {
       place: places?.get(team) ?? null, won: count(team, 'winner'), lost: count(team, 'loser'),
     }])),
     matches,

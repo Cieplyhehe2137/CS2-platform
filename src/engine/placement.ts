@@ -1,5 +1,6 @@
 import { THIRD_PLACE_ID, singleEliminationMatches } from './single-elimination.ts';
 import { doubleEliminationMatches } from './double-elimination.ts';
+import { groupBracketStandings } from './group-brackets.ts';
 import { groupStandings } from './groups.ts';
 import type { TeamId } from './match.ts';
 import type { BracketState, QualifierState } from './playoffs.ts';
@@ -22,6 +23,7 @@ function levels(state: QualifierState | BracketState): Map<TeamId, number> {
       return [team, -position];
     }));
   }
+  if (state.format === 'group_brackets') return new Map(groupBracketStandings(state).map(({ team, place }) => [team, -place]));
   const found = new Map<TeamId, number>(state.teams.map((team) => [team, Infinity]));
   if (state.format === 'single_elimination') {
     for (const { id, round, winner, loser } of singleEliminationMatches(state)) {

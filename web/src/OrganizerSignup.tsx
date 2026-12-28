@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { allowedTeamCounts } from '../../src/shared/tournament.ts';
+import { allowedTeamCounts, splitByStage } from '../../src/shared/tournament.ts';
 import type { Registration, Tournament } from '../../src/shared/tournament.ts';
 import { api, messageOf } from './api.ts';
 import { GroupSplit } from './GroupSplit.tsx';
@@ -31,6 +31,7 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
   const counts = allowedTeamCounts(tournament.stages).filter((count) => count <= tournament.maxTeams);
   const rightCount = counts.includes(accepted.length);
   const [first] = tournament.stages;
+  const entering = splitByStage(tournament.stages, accepted);
 
   const remove = async () => {
     if (!window.confirm(`Usunąć turniej ${tournament.name} razem ze zgłoszeniami? Tego nie da się cofnąć.`)) return;
@@ -125,8 +126,10 @@ export function OrganizerSignup({ tournament, busy, change, path, setTournament,
           )} />
         ))}
       </ol>
-      {first?.format === 'groups' && first.groups > 1 && rightCount && (
-        <GroupSplit names={accepted.map((entry) => entry.team.name)} groups={first.groups} />
+      {rightCount && entering.map((entries, index) => (index > 0 && entries.length > 0
+        ? <p key={index}><strong>Od fazy {index + 1}:</strong> {entries.map((entry) => entry.team.name).join(', ')}</p> : null))}
+      {(first?.format === 'groups' || first?.format === 'group_brackets') && first.groups > 1 && rightCount && (
+        <GroupSplit names={entering[0]!.map((entry) => entry.team.name)} groups={first.groups} />
       )}
       {rejected.length > 0 && (
         <>

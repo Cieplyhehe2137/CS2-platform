@@ -25,6 +25,16 @@ export function statusLabel(tournament: TournamentSummary): string {
 }
 
 export function describeStage(stage: StageConfig): string {
+  return describeFormat(stage) + (stage.joining ? `, dochodzi drużyn: ${stage.joining}` : '');
+}
+
+function describeFormat(stage: StageConfig): string {
+  if (stage.format === 'group_brackets') {
+    const rounds = stage.openingBestOf === stage.bestOf ? '' : `, pierwsza runda BO${stage.openingBestOf}`;
+    const kind = stage.elimination === 'double' ? 'Double Elimination' : 'Single Elimination';
+    const split = stage.groups === 1 ? 'Kwalifikacje' : `${stage.groups} ${stage.groups < 5 ? 'grupy' : 'grup'}`;
+    return `${split}, ${kind}, mecze BO${stage.bestOf}${rounds}, ${stage.groups === 1 ? 'awansuje' : 'z każdej awansuje'}: ${stage.advance}`;
+  }
   if (stage.format === 'swiss') {
     return `Swiss, mecze BO${stage.bestOf}, o awans i odpadnięcie BO${stage.decidingBestOf}`;
   }
