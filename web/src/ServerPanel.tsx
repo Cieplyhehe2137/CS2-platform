@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react';
 import type { FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { MAX_SAY } from '../../src/shared/play.ts';
 import type { MatchView, ServerAction } from '../../src/shared/play.ts';
 import type { Tournament } from '../../src/shared/tournament.ts';
@@ -41,6 +42,7 @@ export function ServerPanel({ match, path, busy, change }: { match: MatchView; p
       </div>
       {game.restorable.length > 0 && <Restore options={game.restorable} busy={busy} onRestore={(round) => send('restore', { round })} />}
       <Say busy={busy} onSay={(text) => send('say', { text })} />
+      <Link to="/komendy" target="_blank" className="small">Komendy na serwerze</Link>
     </div>
   );
 }

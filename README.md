@@ -155,6 +155,8 @@ wysyła mu polecenia sędziego i sama wpisuje wynik. Działa tylko w turniejach 
 - Hasło konsoli leży w `game_servers` otwartym tekstem i API nigdy go nie oddaje.
 - Komendy sędziego powstają tylko w `parseCommand` (`src/server/game-server.ts`). Średnik zaczyna w konsoli
   nową komendę, więc tekst na czat przechodzi przez `chatText`.
+- Ściąga z komendami na czat gry jest pod `/komendy` (`web/src/CommandsPage.tsx`). Przy nowej wersji MatchZy
+  sprawdź, czy się zgadza.
 - Każde wczytanie to nowy wiersz w `server_matches`: jego id jest numerem meczu w MatchZy, a token
   wpuszcza serwer tylko do tego jednego meczu. Reset meczu kasuje wiersz, więc spóźnione zdarzenia przepadają.
 - Wynik bierzemy ze zdarzeń `round_end` i `map_result`, a nie z `get5_status`, który przy zmianie stron
