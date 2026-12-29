@@ -5,6 +5,7 @@ import { AccountPage } from './AccountPage.tsx';
 import { AdminPage } from './AdminPage.tsx';
 import { api, messageOf } from './api.ts';
 import { ArchivePage } from './ArchivePage.tsx';
+import { CommandsPage } from './CommandsPage.tsx';
 import { formatDate } from './format.ts';
 import { Home } from './Home.tsx';
 import { InvitePage } from './InvitePage.tsx';
@@ -114,6 +115,7 @@ export function App() {
           <Route path="/administracja" element={<AdminPage />} />
           <Route path="/powiadomienia" element={<NotificationsPage />} />
           <Route path="/konto" element={<AccountPage />} />
+          <Route path="/komendy" element={<CommandsPage />} />
           <Route path="/prywatnosc" element={<PrivacyPage />} />
           <Route path="*" element={<><h1>Nie ma takiej strony</h1><Link to="/">Wróć na stronę główną</Link></>} />
         </Routes>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { MatchResult } from '../../src/engine/match.ts';
 import { isBracketConfig } from '../../src/shared/tournament.ts';
 import type { BracketConfig, StageConfig } from '../../src/shared/tournament.ts';
@@ -31,6 +32,7 @@ export function OrganizerPlay({ tournament, busy, change }: PlayProps) {
   return (
     <section>
       <h2>{tournament.canManage ? 'Panel organizatora' : 'Panel sędziego'}</h2>
+      {tournament.servers.length > 0 && <p><Link to="/komendy">Ściąga: komendy sędziego na serwerze CS2</Link></p>}
       {calls.length > 0 && (
         <>
           <h3>Wezwania</h3>

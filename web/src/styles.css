@@ -483,14 +483,26 @@ tr.eliminated td a { color: var(--muted); }
 
 .prose { max-width: 68ch; }
 .prose li { margin: 4px 0; }
+code, pre { font-family: ui-monospace, Consolas, monospace; font-size: .9375em; color: var(--strong); }
+pre { background: var(--layer-subtle); border-radius: var(--radius); padding: 12px 14px; overflow-x: auto; }
+.commands { margin: 0; }
+.commands > div { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2px 20px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.commands dt { color: var(--muted); }
+.commands dt code { font-weight: 600; white-space: nowrap; }
+.commands dd { margin: 0; }
+@media (max-width: 600px) { .commands > div { grid-template-columns: minmax(0, 1fr); } }
 
-@media (max-width: 760px) {
-  main { padding-top: 20px; }
-  header { position: static; }
+/* Menu administratora ma pięć pozycji i obok konta mieści się dopiero na szerszym ekranie. */
+@media (max-width: 1180px) {
   .bar { gap: 0 10px; min-height: 0; padding-block: 10px 0; }
   .bar nav { order: 1; flex-basis: 100%; gap: 0 18px; }
   .bar nav a { padding-block: 12px 9px; }
   .bar .brand { margin-right: auto; }
+}
+
+@media (max-width: 760px) {
+  main { padding-top: 20px; }
+  header { position: static; }
   /* Zostaje sam avatar, a nick dalej czyta czytnik ekranu. */
   .bar .account .nick { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   main > .hero:first-child, main > .intro:first-child { margin-top: -20px; }

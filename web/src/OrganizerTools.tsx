@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import type { Person } from '../../src/shared/api.ts';
 import { MAX_ANNOUNCEMENT, MAX_SERVERS } from '../../src/shared/tournament.ts';
 import type { Registration } from '../../src/shared/tournament.ts';
@@ -152,7 +153,7 @@ function Servers({ tournament, busy, change }: PlayProps) {
   return (
     <details>
       <summary>Serwery CS2 ({servers.length})</summary>
-      <p className="muted">Sędzia wczyta na nie mecz po vecie, zatrzyma go albo cofnie rundę, a wynik wróci na stronę sam. Serwer musi mieć plugin MatchZy.</p>
+      <p className="muted">Sędzia wczyta na nie mecz po vecie, zatrzyma go albo cofnie rundę, a wynik wróci na stronę sam. Serwer musi mieć plugin MatchZy. <Link to="/komendy">Komendy i uprawnienia sędziów</Link></p>
       <ul className="list">
         {servers.map((server) => (
           <li key={server.id} className="row">
